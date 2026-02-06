@@ -1,0 +1,294 @@
+"""HTTP API routes for Search Service.
+
+Updated to match the actual database schema as of 2026-02-05.
+"""
+
+import logging
+from datetime import datetime, timezone
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, status, Query
+
+from search_service.api.dependencies import TenantIdDep, UserIdDep, CorrelationIdDep, DbSessionDep
+from search_service.api.schemas import (
+    SearchRequest,
+    SearchResponse,
+    SuggestRequest,
+    SuggestResponse,
+    SetsResponse,
+    RaritiesResponse,
+    CardTypesResponse,
+    CatalogItemResponse,
+    HealthResponse,
+)
+from search_service.db.repository import CatalogSearchRepository, SearchFilter
+
+
+logger = logging.getLogger(__name__)
+
+# Main router with /search prefix
+router = APIRouter(prefix="/search", tags=["Search"])
+
+# Separate health router without prefix (for /health endpoint)
+health_router = APIRouter(tags=["Health"])
+
+
+@router.post("", response_model=SearchResponse)
+async def search_catalog(
+    request: SearchRequest,
+    tenant_id: TenantIdDep,
+    user_id: UserIdDep,
+    correlation_id: CorrelationIdDep,
+    session: DbSessionDep,
+):
+    """
+    Search catalog cards with fuzzy matching and filters.
+
+    Uses ILIKE for text search on canonical_name, oracle_text, and type_line.
+    Supports filtering by game, set, rarity, colors, CMC, and card type.
+    """
+    logger.info(
+        "Search request",
+        extra={
+            "tenant_id": str(tenant_id),
+            "user_id": user_id,
+            "correlation_id": correlation_id,
+            "query": request.query,
+            "page": request.page,
+            "limit": request.limit,
+        },
+    )
+
+    # Build search filter
+    filters = SearchFilter(
+        game_id=request.game_id,
+        set_code=request.set_code,
+        rarity=request.rarity,
+        colors=request.colors,
+        color_identity=request.color_mode,
+        min_cmc=request.min_cmc,
+        max_cmc=request.max_cmc,
+        min_price=request.min_price,
+        max_price=request.max_price,
+        card_type=request.card_type,
+    )
+
+    repo = CatalogSearchRepository()
+    result = await repo.search(
+        session=session,
+        query=request.query,
+        filters=filters,
+        page=request.page,
+        limit=request.limit,
+    )
+
+    return SearchResponse(
+        items=result.items,
+        total=result.total,
+        page=result.page,
+        limit=result.limit,
+        has_next=result.has_next,
+        query=request.query,
+    )
+
+
+@router.get("", response_model=SearchResponse)
+async def search_catalog_get(
+    tenant_id: TenantIdDep,
+    user_id: UserIdDep,
+    correlation_id: CorrelationIdDep,
+    session: DbSessionDep,
+    q: str = Query(..., min_length=1, max_length=200, description="Search query"),
+    page: int = Query(1, ge=1, description="Page number"),
+    limit: int = Query(50, ge=1, le=100, description="Results per page"),
+    game_id: UUID | None = Query(None, description="Filter by game ID"),
+    set_code: str | None = Query(None, description="Filter by set code"),
+    rarity: str | None = Query(None, description="Filter by rarity"),
+    colors: str | None = Query(None, description="Colors: W,U,B,R,G,C (comma-separated)"),
+    color_mode: str = Query("include", pattern="^(exact|include|any)$", description="Color mode"),
+    min_cmc: float | None = Query(None, ge=0, le=20, description="Minimum CMC"),
+    max_cmc: float | None = Query(None, ge=0, le=20, description="Maximum CMC"),
+    min_price: float | None = Query(None, ge=0, description="Minimum price in USD"),
+    max_price: float | None = Query(None, ge=0, description="Maximum price in USD"),
+    card_type: str | None = Query(None, description="Filter by card type"),
+):
+    """
+    Search catalog cards via GET request (for easier URL sharing).
+
+    All parameters from POST /search are available as query parameters.
+    """
+    # Parse colors if provided
+    colors_list = None
+    if colors:
+        colors_list = [c.strip().upper() for c in colors.split(",")]
+        valid_colors = {"W", "U", "B", "R", "G", "C"}
+        for color in colors_list:
+            if color not in valid_colors:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Invalid color: {color}",
+                )
+
+    # Build search filter
+    filters = SearchFilter(
+        game_id=game_id,
+        set_code=set_code,
+        rarity=rarity,
+        colors=colors_list,
+        color_identity=color_mode,
+        min_cmc=min_cmc,
+        max_cmc=max_cmc,
+        min_price=min_price,
+        max_price=max_price,
+        card_type=card_type,
+    )
+
+    repo = CatalogSearchRepository()
+    result = await repo.search(
+        session=session,
+        query=q,
+        filters=filters,
+        page=page,
+        limit=limit,
+    )
+
+    return SearchResponse(
+        items=result.items,
+        total=result.total,
+        page=result.page,
+        limit=result.limit,
+        has_next=result.has_next,
+        query=q,
+    )
+
+
+@router.post("/suggest", response_model=SuggestResponse)
+async def suggest_cards(
+    request: SuggestRequest,
+    tenant_id: TenantIdDep,
+    user_id: UserIdDep,
+    correlation_id: CorrelationIdDep,
+    session: DbSessionDep,
+):
+    """
+    Get autocomplete suggestions for card names.
+
+    Returns top matching cards with basic info for dropdowns.
+    """
+    logger.info(
+        "Suggest request",
+        extra={
+            "tenant_id": str(tenant_id),
+            "user_id": user_id,
+            "correlation_id": correlation_id,
+            "query": request.query,
+        },
+    )
+
+    repo = CatalogSearchRepository()
+    suggestions = await repo.suggest(
+        session=session,
+        query=request.query,
+        limit=request.limit,
+        game_id=request.game_id,
+    )
+
+    items = [
+        {
+            "id": str(s.id),
+            "name": s.name,
+            "set_code": s.set_code,
+            "set_name": s.set_name,
+            "image_uri": s.image_uri,
+        }
+        for s in suggestions
+    ]
+
+    return SuggestResponse(items=items, query=request.query)
+
+
+@router.get("/item/{item_id}", response_model=CatalogItemResponse)
+async def get_catalog_item(
+    item_id: UUID,
+    tenant_id: TenantIdDep,
+    user_id: UserIdDep,
+    correlation_id: CorrelationIdDep,
+    session: DbSessionDep,
+):
+    """Get a specific catalog item by ID."""
+    logger.info(
+        "Fetching catalog item",
+        extra={
+            "tenant_id": str(tenant_id),
+            "user_id": user_id,
+            "correlation_id": correlation_id,
+            "item_id": str(item_id),
+        },
+    )
+
+    repo = CatalogSearchRepository()
+    item = await repo.get_by_id(session=session, item_id=item_id)
+
+    if not item:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Catalog item {item_id} not found",
+        )
+
+    return CatalogItemResponse(**item)
+
+
+@router.get("/sets", response_model=SetsResponse)
+async def get_sets(
+    tenant_id: TenantIdDep,
+    user_id: UserIdDep,
+    correlation_id: CorrelationIdDep,
+    session: DbSessionDep,
+    game_id: UUID | None = Query(None, description="Filter by game ID"),
+):
+    """Get all unique sets with card counts."""
+    repo = CatalogSearchRepository()
+    sets = await repo.get_sets(session=session, game_id=game_id)
+
+    return SetsResponse(sets=sets)
+
+
+@router.get("/rarities", response_model=RaritiesResponse)
+async def get_rarities(
+    tenant_id: TenantIdDep,
+    user_id: UserIdDep,
+    correlation_id: CorrelationIdDep,
+    session: DbSessionDep,
+    game_id: UUID | None = Query(None, description="Filter by game ID"),
+):
+    """Get all unique rarity values."""
+    repo = CatalogSearchRepository()
+    rarities = await repo.get_rarities(session=session, game_id=game_id)
+
+    return RaritiesResponse(rarities=rarities)
+
+
+@router.get("/types", response_model=CardTypesResponse)
+async def get_card_types(
+    tenant_id: TenantIdDep,
+    user_id: UserIdDep,
+    correlation_id: CorrelationIdDep,
+    session: DbSessionDep,
+    game_id: UUID | None = Query(None, description="Filter by game ID"),
+):
+    """Get all unique card types (Creature, Instant, etc.)."""
+    repo = CatalogSearchRepository()
+    types = await repo.get_card_types(session=session, game_id=game_id)
+
+    return CardTypesResponse(types=types)
+
+
+@health_router.get("/health", tags=["Health"])
+async def health_check() -> HealthResponse:
+    """Health check endpoint."""
+    return HealthResponse(
+        status="healthy",
+        service="search-service",
+        version="0.1.0",
+        timestamp=datetime.now(timezone.utc).isoformat(),
+    )

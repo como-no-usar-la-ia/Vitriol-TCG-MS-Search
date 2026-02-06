@@ -1,0 +1,95 @@
+"""FastAPI dependencies for Search Service."""
+
+import logging
+from uuid import UUID
+from typing import Annotated, AsyncGenerator
+
+from fastapi import Depends, Header, HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+
+logger = logging.getLogger(__name__)
+
+
+async def get_tenant_id(
+    x_tenant_id: Annotated[
+        str | None,
+        Header(alias="X-Tenant-ID", description="Tenant UUID for multi-tenancy"),
+    ] = None,
+) -> UUID:
+    """
+    Get tenant_id from request header.
+
+    For Stage 1 MVP, we use a default tenant if not provided.
+    In production, this would validate the tenant exists.
+    """
+    from search_service.config import get_settings
+
+    settings = get_settings()
+
+    if x_tenant_id is None:
+        # Use default tenant for MVP
+        try:
+            return UUID(settings.default_tenant_id)
+        except ValueError:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid DEFAULT_TENANT_ID configuration",
+            )
+
+    try:
+        return UUID(x_tenant_id)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid X-Tenant-ID header. Must be a valid UUID.",
+        )
+
+
+async def get_user_id(
+    x_user_id: Annotated[
+        str,
+        Header(alias="X-User-ID", description="User ID for ownership tracking"),
+    ],
+) -> str:
+    """Get user_id from request header."""
+    if not x_user_id or not x_user_id.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="X-User-ID header is required",
+        )
+    return x_user_id
+
+
+async def get_correlation_id(
+    x_correlation_id: Annotated[
+        str | None,
+        Header(alias="X-Correlation-ID", description="Correlation ID for tracing"),
+    ] = None,
+) -> str:
+    """
+    Get correlation_id from request header.
+
+    If not provided, generates a new UUID for tracing.
+    """
+    if x_correlation_id:
+        return x_correlation_id
+
+    # Generate new correlation ID if not provided
+    from uuid import uuid4
+    return str(uuid4())
+
+
+async def get_db_session() -> AsyncGenerator[AsyncSession, None]:
+    """Get database session for this request."""
+    from search_service.database import get_session
+
+    async with get_session() as session:
+        yield session
+
+
+# Type aliases for dependency injection
+TenantIdDep = Annotated[UUID, Depends(get_tenant_id)]
+UserIdDep = Annotated[str, Depends(get_user_id)]
+CorrelationIdDep = Annotated[str, Depends(get_correlation_id)]
+DbSessionDep = Annotated[AsyncSession, Depends(get_db_session)]
