@@ -32,9 +32,11 @@ async def get_tenant_id(
         try:
             return UUID(settings.default_tenant_id)
         except ValueError:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Invalid DEFAULT_TENANT_ID configuration",
+            # Derive deterministic UUID from non-UUID tenant ID string
+            import uuid as uuid_module
+            return uuid_module.uuid5(
+                uuid_module.NAMESPACE_DNS,
+                f"{settings.default_tenant_id}.tenant.mtcg.local"
             )
 
     try:

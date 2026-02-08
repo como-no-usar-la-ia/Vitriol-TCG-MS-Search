@@ -1,6 +1,7 @@
 """Test fixtures for Search Service."""
 
 import asyncio
+import os
 import uuid
 from collections.abc import AsyncGenerator, Generator
 from datetime import datetime, timezone
@@ -18,7 +19,11 @@ from search_service.db.models import Base, CatalogItem
 
 
 # Test database URL
-TEST_DATABASE_URL = "postgresql+asyncpg://__REDACTADO_URL_CON_CREDENCIAL_DE_MICROSERVICES_SEAR__@localhost:5432/mtcg_test"
+TEST_DATABASE_URL = os.environ.get(
+    "TEST_DATABASE_URL",
+    "postgresql+asyncpg://__REDACTADO_URL_CON_CREDENCIAL_DE_MICROSERVICES_SEAR__@localhost:5432/mtcg_test"
+)
+TEST_NATS_URL = os.environ.get("TEST_NATS_URL", "__REDACTADO_NATS_USER_PASS__//localhost:4222")
 
 
 def utc_now() -> datetime:
@@ -39,7 +44,7 @@ def test_settings() -> Settings:
     """Mock settings for testing."""
     return Settings(
         database_url=TEST_DATABASE_URL,
-        nats_url="__REDACTADO_NATS_USER_PASS__//localhost:4222",
+        nats_url=TEST_NATS_URL,
         nats_client_id="test-search-service",
         api_port=8004,
         api_host="0.0.0.0",

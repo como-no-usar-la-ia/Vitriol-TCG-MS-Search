@@ -20,7 +20,7 @@ configure_logging(
     service_name="search-service",
     environment=settings.environment if hasattr(settings, "environment") else "development",
     log_level=settings.log_level,
-    json_format=True,
+    json_format=settings.log_format == "json",
 )
 
 logger = get_logger(__name__)
@@ -101,7 +101,7 @@ def health():
     url = f"http://{settings.api_host}:{settings.api_port}/health"
 
     try:
-        response = httpx.get(url, timeout=5)
+        response = httpx.get(url, timeout=settings.http_timeout)
         click.echo(response.json())
     except Exception as e:
         click.echo(f"Health check failed: {e}", err=True)
