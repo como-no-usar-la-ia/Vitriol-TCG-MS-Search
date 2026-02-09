@@ -1,6 +1,7 @@
 """Repository for catalog search operations."""
 
 import logging
+import re
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -64,18 +65,102 @@ class CatalogSearchRepository:
         limit: int = 50,
     ) -> SearchResult:
         """
-        Search catalog items with fuzzy matching and filters.
+        Search catalog items with hybrid matching strategy:
 
-        Uses ILIKE for text search on canonical_name, oracle_text, and type_line.
+        1. Prefix search (name starts with query) - highest relevance
+        2. If < 5 results, expand to ranked search with CASE scoring
+
+        This provides fast, relevant results while maintaining flexibility.
         """
         if filters is None:
             filters = SearchFilter()
 
+        if not query:
+            return await self._execute_search(
+                session=session, query="", filters=filters, page=page, limit=limit
+            )
+
+        # Step 1: Try prefix search first (fastest and most relevant)
+        prefix_result = await self._execute_search(
+            session=session,
+            query=query,
+            filters=filters,
+            page=page,
+            limit=limit,
+            search_mode="prefix",
+        )
+
+        # If we have enough results with prefix search, return them
+        if prefix_result.total >= 5:
+            return prefix_result
+
+        # Step 2: Not enough results, use ranked search with relevance scoring
+        return await self._execute_search(
+            session=session,
+            query=query,
+            filters=filters,
+            page=page,
+            limit=limit,
+            search_mode="ranked",
+        )
+
+    async def _execute_search(
+        self,
+        session: AsyncSession,
+        query: str,
+        filters: SearchFilter,
+        page: int,
+        limit: int,
+        search_mode: str = "prefix",
+    ) -> SearchResult:
+        """
+        Execute the actual search query with the specified mode.
+
+        Modes:
+        - "prefix": Only matches at start of canonical_name (fastest, most relevant)
+        - "ranked": Matches anywhere with relevance scoring
+        - None: No text filtering (for filtered searches without query)
+        """
+
         # Build base query
+        from sqlalchemy import case
         stmt = select(CatalogItem)
 
-        # Apply text search (ILIKE matching)
-        if query:
+        # Apply text search based on mode
+        if query and search_mode == "prefix":
+            # Prefix search: only matches at START of canonical_name
+            # This is the fastest and most relevant for autocomplete
+            stmt = stmt.where(CatalogItem.canonical_name.ilike(f"{query}%"))
+
+        elif query and search_mode == "ranked":
+            # Ranked search: use CASE WHEN for relevance scoring
+            # Escapar comillas simples en el query
+            escaped_query = query.replace("'", "''")
+
+            relevance_case = case(
+                # 1. Exact match (best)
+                (func.lower(CatalogItem.canonical_name) == func.lower(escaped_query), 100),
+                # 2. Starts with query (very good)
+                (CatalogItem.canonical_name.ilike(f"{escaped_query}%"), 90),
+                # 3. Query as whole word at start (e.g., "bolt" in "Lightning Bolt")
+                (CatalogItem.canonical_name.ilike(f"{escaped_query} %"), 85),
+                # 4. Contains query as whole word in middle
+                (CatalogItem.canonical_name.ilike(f"% {escaped_query} %"), 80),
+                # 5. Contains query as whole word at end
+                (CatalogItem.canonical_name.ilike(f"% {escaped_query}"), 75),
+                # 6. Query anywhere in name (acceptable)
+                (CatalogItem.canonical_name.ilike(f"%{escaped_query}%"), 60),
+                # 7. Query in oracle_text (less relevant)
+                (CatalogItem.oracle_text.ilike(f"%{escaped_query}%"), 30),
+                # 8. Query in type_line (least relevant)
+                (CatalogItem.type_line.ilike(f"%{escaped_query}%"), 20),
+                else_=10,
+            ).label("relevance_score")
+
+            # Add relevance column to query
+            stmt = stmt.add_columns(relevance_case)
+
+            # Search condition (same as before)
             search_pattern = f"%{query}%"
             search_conditions = [
                 CatalogItem.canonical_name.ilike(search_pattern),
@@ -86,31 +171,21 @@ class CatalogSearchRepository:
 
         # Apply filters
         conditions = []
-
         if filters.game_id:
             conditions.append(CatalogItem.game_id == filters.game_id)
-
         if filters.set_code:
             conditions.append(CatalogItem.set_code == filters.set_code)
-
         if filters.rarity:
             conditions.append(CatalogItem.rarity == filters.rarity)
-
         if filters.card_type:
             conditions.append(CatalogItem.type_line.ilike(f"%{filters.card_type}%"))
-
         if filters.min_cmc is not None:
             conditions.append(CatalogItem.cmc >= filters.min_cmc)
-
         if filters.max_cmc is not None:
             conditions.append(CatalogItem.cmc <= filters.max_cmc)
-
         if filters.min_price is not None:
-            # Price is stored in cents, filter is in dollars
             conditions.append(CatalogItem.price_usd >= int(filters.min_price * 100))
-
         if filters.max_price is not None:
-            # Price is stored in cents, filter is in dollars
             conditions.append(CatalogItem.price_usd <= int(filters.max_price * 100))
 
         if conditions:
@@ -120,10 +195,11 @@ class CatalogSearchRepository:
         if filters.colors:
             stmt = self._apply_color_filter(stmt, filters.colors, filters.color_identity or "include")
 
-        # Get total count - use a simpler approach that works with complex queries
+        # Get total count
         count_stmt = select(func.count()).select_from(CatalogItem)
-        # Apply the same filters to the count query
-        if query:
+        if query and search_mode == "prefix":
+            count_stmt = count_stmt.where(CatalogItem.canonical_name.ilike(f"{query}%"))
+        elif query and search_mode == "ranked":
             search_pattern = f"%{query}%"
             search_conditions = [
                 CatalogItem.canonical_name.ilike(search_pattern),
@@ -132,6 +208,7 @@ class CatalogSearchRepository:
             ]
             count_stmt = count_stmt.where(or_(*search_conditions))
 
+        # Apply same filters to count
         count_conditions = []
         if filters.game_id:
             count_conditions.append(CatalogItem.game_id == filters.game_id)
@@ -145,32 +222,43 @@ class CatalogSearchRepository:
             count_conditions.append(CatalogItem.cmc >= filters.min_cmc)
         if filters.max_cmc is not None:
             count_conditions.append(CatalogItem.cmc <= filters.max_cmc)
-
         if filters.min_price is not None:
-            # Price is stored in cents, filter is in dollars
             count_conditions.append(CatalogItem.price_usd >= int(filters.min_price * 100))
-
         if filters.max_price is not None:
-            # Price is stored in cents, filter is in dollars
             count_conditions.append(CatalogItem.price_usd <= int(filters.max_price * 100))
 
         if count_conditions:
             count_stmt = count_stmt.where(and_(*count_conditions))
 
-        # Apply color filter to count query as well
         if filters.colors:
             count_stmt = self._apply_color_filter(count_stmt, filters.colors, filters.color_identity or "include")
 
         total_result = await session.execute(count_stmt)
         total = total_result.scalar() or 0
 
-        # Apply pagination
+        # Apply pagination and ordering
         offset = (page - 1) * limit
-        stmt = stmt.order_by(CatalogItem.canonical_name).offset(offset).limit(limit)
+
+        if search_mode == "ranked" and query:
+            # For ranked mode, order by relevance score DESC, then by name
+            stmt = stmt.order_by(text("relevance_score DESC"), CatalogItem.canonical_name)
+        else:
+            # For prefix mode or no query, order by name
+            stmt = stmt.order_by(CatalogItem.canonical_name)
+
+        stmt = stmt.offset(offset).limit(limit)
 
         # Execute query
         result = await session.execute(stmt)
-        items = [row.to_dict() for row in result.scalars().all()]
+
+        if search_mode == "ranked" and query:
+            # When using add_columns, we get tuples of (CatalogItem, relevance_score)
+            items = []
+            for row in result.all():
+                item, _score = row
+                items.append(item.to_dict())
+        else:
+            items = [row.to_dict() for row in result.scalars().all()]
 
         return SearchResult(
             items=items,
