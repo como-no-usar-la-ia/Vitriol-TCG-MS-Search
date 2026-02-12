@@ -134,9 +134,22 @@ async def db_session(test_engine) -> AsyncGenerator[AsyncSession, None]:
 
 
 @pytest_asyncio.fixture()
-async def sample_game_id() -> uuid.UUID:
-    """Sample game ID for testing."""
-    return uuid.uuid4()
+async def sample_game_id(db_session: AsyncSession) -> uuid.UUID:
+    """Sample game ID for testing - creates the game record."""
+    from sqlalchemy import text
+
+    game_id = uuid.uuid4()
+    game_code = f"test-{game_id.hex[:8]}"
+
+    # Create the game record first
+    await db_session.execute(text("""
+        INSERT INTO game (id, code, name)
+        VALUES (:gid, :code, :name)
+        ON CONFLICT (id) DO NOTHING
+    """), {"gid": str(game_id), "code": game_code, "name": "Test Game"})
+    await db_session.commit()
+
+    return game_id
 
 
 @pytest_asyncio.fixture()
