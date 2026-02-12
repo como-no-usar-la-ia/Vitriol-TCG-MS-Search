@@ -420,3 +420,118 @@ class CatalogSearchRepository:
                             types_set.add(main_type)
 
         return sorted(list(types_set))
+
+    async def search_unique_names(
+        self,
+        session: AsyncSession,
+        query: str,
+        limit: int = 20,
+        game_id: UUID | None = None,
+    ) -> list[dict]:
+        """
+        Search for unique card names (grouped by canonical_name).
+
+        Returns names with:
+        - name: The canonical card name
+        - print_count: Number of different prints/sets
+        - representative_id: ID of one card with this name (for image preview)
+        - representative_set: Set code of the representative card
+
+        This is useful for autocomplete where you want to show unique names
+        and then let the user select which version/print to add.
+        """
+        # Use a subquery to get one representative card per name
+        # Then join to get the count of prints
+        escaped_query = query.replace("'", "''")
+
+        # Build the query with window functions
+        stmt = select(
+            CatalogItem.canonical_name,
+            func.count().over(partition_by=CatalogItem.canonical_name).label("print_count"),
+            CatalogItem.id,
+            CatalogItem.set_code,
+            CatalogItem.image_uri,
+        ).where(
+            CatalogItem.canonical_name.ilike(f"{escaped_query}%")
+        )
+
+        if game_id:
+            stmt = stmt.where(CatalogItem.game_id == game_id)
+
+        # Order by name and get first of each group
+        stmt = stmt.order_by(CatalogItem.canonical_name, CatalogItem.released_at.desc().nullslast())
+        stmt = stmt.limit(limit * 10)  # Get more to account for duplicates
+
+        result = await session.execute(stmt)
+
+        # Group by name and take first occurrence
+        seen_names = set()
+        unique_cards = []
+
+        for row in result.all():
+            name = row.canonical_name
+            if name not in seen_names:
+                seen_names.add(name)
+                unique_cards.append({
+                    "name": name,
+                    "print_count": row.print_count,
+                    "representative_id": str(row.id),
+                    "representative_set": row.set_code,
+                    "image_uri": row.image_uri,
+                })
+                if len(unique_cards) >= limit:
+                    break
+
+        return unique_cards
+
+    async def get_card_versions(
+        self,
+        session: AsyncSession,
+        name: str,
+        game_id: UUID | None = None,
+    ) -> list[dict]:
+        """
+        Get all versions/prints of a card by its canonical name.
+
+        Returns a list of all cards with this name, including:
+        - id: Card UUID
+        - set_code: Set code (e.g., "LEA", "2ED")
+        - set_name: Full set name
+        - collector_number: Card number in set
+        - rarity: Card rarity
+        - released_at: Release date
+        - image_uri: Card image URL
+        - price_usd: Price in cents
+        """
+        escaped_name = name.replace("'", "''")
+
+        stmt = select(CatalogItem).where(
+            CatalogItem.canonical_name.ilike(escaped_name)
+        )
+
+        if game_id:
+            stmt = stmt.where(CatalogItem.game_id == game_id)
+
+        # Order by release date (newest first), then by set code
+        stmt = stmt.order_by(
+            CatalogItem.released_at.desc().nullslast(),
+            CatalogItem.set_code
+        )
+
+        result = await session.execute(stmt)
+        versions = []
+
+        for item in result.scalars().all():
+            versions.append({
+                "id": str(item.id),
+                "set_code": item.set_code,
+                "set_name": item.set_name,
+                "collector_number": item.collector_number,
+                "rarity": item.rarity,
+                "released_at": item.released_at.isoformat() if item.released_at else None,
+                "image_uri": item.image_uri,
+                "price_usd": item.price_usd / 100 if item.price_usd else None,
+                "price_usd_foil": item.price_usd_foil / 100 if item.price_usd_foil else None,
+            })
+
+        return versions

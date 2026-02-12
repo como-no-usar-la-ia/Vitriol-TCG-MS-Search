@@ -158,6 +158,52 @@ class CardTypesResponse(BaseModel):
     types: list[str]  # Updated to match test expectations
 
 
+# === Unique Names Search (for autocomplete without duplicates) ===
+
+
+class UniqueNameItem(BaseModel):
+    """A unique card name with print count."""
+
+    name: str = Field(..., description="Canonical card name")
+    print_count: int = Field(..., description="Number of different prints/sets")
+    representative_id: str = Field(..., description="ID of a representative card (for preview)")
+    representative_set: str | None = Field(None, description="Set code of representative card")
+    image_uri: str | None = Field(None, description="Image URL of representative card")
+
+
+class UniqueNamesResponse(BaseModel):
+    """Response from unique names search."""
+
+    items: list[UniqueNameItem]
+    query: str
+    total: int
+
+
+# === Card Versions (all prints of a card) ===
+
+
+class CardVersionItem(BaseModel):
+    """A specific version/print of a card."""
+
+    id: str = Field(..., description="Card UUID")
+    set_code: str = Field(..., description="Set code (e.g., 'LEA', '2ED')")
+    set_name: str | None = Field(None, description="Full set name")
+    collector_number: str = Field(..., description="Card number in set")
+    rarity: str | None = Field(None, description="Card rarity")
+    released_at: str | None = Field(None, description="Release date (ISO format)")
+    image_uri: str | None = Field(None, description="Card image URL")
+    price_usd: float | None = Field(None, description="Price in USD (dollars)")
+    price_usd_foil: float | None = Field(None, description="Foil price in USD (dollars)")
+
+
+class CardVersionsResponse(BaseModel):
+    """Response with all versions of a card."""
+
+    name: str = Field(..., description="Card name that was searched")
+    total: int = Field(..., description="Total number of versions")
+    versions: list[CardVersionItem]
+
+
 # === Health Response ===
 
 

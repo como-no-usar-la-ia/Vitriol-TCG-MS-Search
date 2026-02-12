@@ -20,6 +20,8 @@ from search_service.api.schemas import (
     CardTypesResponse,
     CatalogItemResponse,
     HealthResponse,
+    UniqueNamesResponse,
+    CardVersionsResponse,
 )
 from search_service.db.repository import CatalogSearchRepository, SearchFilter
 
@@ -281,6 +283,96 @@ async def get_card_types(
     types = await repo.get_card_types(session=session, game_id=game_id)
 
     return CardTypesResponse(types=types)
+
+
+@router.get("/names", response_model=UniqueNamesResponse)
+async def search_unique_names(
+    tenant_id: TenantIdDep,
+    user_id: UserIdDep,
+    correlation_id: CorrelationIdDep,
+    session: DbSessionDep,
+    q: str = Query(..., min_length=1, max_length=200, description="Search query for card name"),
+    limit: int = Query(20, ge=1, le=50, description="Maximum results"),
+    game_id: UUID | None = Query(None, description="Filter by game ID"),
+):
+    """
+    Search for unique card names (no duplicates).
+
+    Returns card names grouped by canonical_name with:
+    - name: The unique card name
+    - print_count: How many different prints/sets exist
+    - representative_id: ID of one card (for image preview)
+
+    Use this for autocomplete where you want unique names,
+    then use /search/versions to get all prints of a card.
+    """
+    logger.info(
+        "Unique names search request",
+        extra={
+            "tenant_id": str(tenant_id),
+            "user_id": user_id,
+            "correlation_id": correlation_id,
+            "query": q,
+            "limit": limit,
+        },
+    )
+
+    repo = CatalogSearchRepository()
+    items = await repo.search_unique_names(
+        session=session,
+        query=q,
+        limit=limit,
+        game_id=game_id,
+    )
+
+    return UniqueNamesResponse(
+        items=items,
+        query=q,
+        total=len(items),
+    )
+
+
+@router.get("/versions", response_model=CardVersionsResponse)
+async def get_card_versions(
+    tenant_id: TenantIdDep,
+    user_id: UserIdDep,
+    correlation_id: CorrelationIdDep,
+    session: DbSessionDep,
+    name: str = Query(..., min_length=1, max_length=300, description="Exact card name"),
+    game_id: UUID | None = Query(None, description="Filter by game ID"),
+):
+    """
+    Get all versions/prints of a specific card.
+
+    Returns all cards matching the exact name, ordered by:
+    - Release date (newest first)
+    - Set code
+
+    Use this after selecting a card name from /search/names
+    to let the user choose which specific print to add.
+    """
+    logger.info(
+        "Card versions request",
+        extra={
+            "tenant_id": str(tenant_id),
+            "user_id": user_id,
+            "correlation_id": correlation_id,
+            "card_name": name,
+        },
+    )
+
+    repo = CatalogSearchRepository()
+    versions = await repo.get_card_versions(
+        session=session,
+        name=name,
+        game_id=game_id,
+    )
+
+    return CardVersionsResponse(
+        name=name,
+        total=len(versions),
+        versions=versions,
+    )
 
 
 @health_router.get("/health", tags=["Health"])
