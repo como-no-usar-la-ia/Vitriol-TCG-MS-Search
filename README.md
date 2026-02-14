@@ -2,6 +2,11 @@
 
 Card catalog search with fuzzy matching and advanced filters for the Multi-TCG Card Collection Management System.
 
+## Status
+
+**Last Updated:** 2026-02-13
+**Tests:** 36/36 passing (100%)
+
 ## Features
 
 - **Full-text search** with ILIKE pattern matching
@@ -127,3 +132,11 @@ DEFAULT_TENANT_ID=default
 
 - PostgreSQL with catalog_item table populated (by Catalog Service)
 - For production: pg_trgm extension enabled for better fuzzy search
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for recent updates.
+
+---
+
+**Version:** 0.1.0 | **Port:** 8004
