@@ -134,26 +134,25 @@ class CatalogSearchRepository:
 
         elif query and search_mode == "ranked":
             # Ranked search: use CASE WHEN for relevance scoring
-            # Escapar comillas simples en el query
-            escaped_query = query.replace("'", "''")
+            # Note: SQLAlchemy's ilike() handles special characters safely, no manual escape needed
 
             relevance_case = case(
                 # 1. Exact match (best)
-                (func.lower(CatalogItem.canonical_name) == func.lower(escaped_query), 100),
+                (func.lower(CatalogItem.canonical_name) == func.lower(query), 100),
                 # 2. Starts with query (very good)
-                (CatalogItem.canonical_name.ilike(f"{escaped_query}%"), 90),
+                (CatalogItem.canonical_name.ilike(f"{query}%"), 90),
                 # 3. Query as whole word at start (e.g., "bolt" in "Lightning Bolt")
-                (CatalogItem.canonical_name.ilike(f"{escaped_query} %"), 85),
+                (CatalogItem.canonical_name.ilike(f"{query} %"), 85),
                 # 4. Contains query as whole word in middle
-                (CatalogItem.canonical_name.ilike(f"% {escaped_query} %"), 80),
+                (CatalogItem.canonical_name.ilike(f"% {query} %"), 80),
                 # 5. Contains query as whole word at end
-                (CatalogItem.canonical_name.ilike(f"% {escaped_query}"), 75),
+                (CatalogItem.canonical_name.ilike(f"% {query}"), 75),
                 # 6. Query anywhere in name (acceptable)
-                (CatalogItem.canonical_name.ilike(f"%{escaped_query}%"), 60),
+                (CatalogItem.canonical_name.ilike(f"%{query}%"), 60),
                 # 7. Query in oracle_text (less relevant)
-                (CatalogItem.oracle_text.ilike(f"%{escaped_query}%"), 30),
+                (CatalogItem.oracle_text.ilike(f"%{query}%"), 30),
                 # 8. Query in type_line (least relevant)
-                (CatalogItem.type_line.ilike(f"%{escaped_query}%"), 20),
+                (CatalogItem.type_line.ilike(f"%{query}%"), 20),
                 else_=10,
             ).label("relevance_score")
 
@@ -440,9 +439,7 @@ class CatalogSearchRepository:
         This is useful for autocomplete where you want to show unique names
         and then let the user select which version/print to add.
         """
-        # Use a subquery to get one representative card per name
-        # Then join to get the count of prints
-        escaped_query = query.replace("'", "''")
+        # Note: SQLAlchemy's ilike() handles special characters safely, no manual escape needed
 
         # Build the query with window functions
         stmt = select(
@@ -452,7 +449,7 @@ class CatalogSearchRepository:
             CatalogItem.set_code,
             CatalogItem.image_uri,
         ).where(
-            CatalogItem.canonical_name.ilike(f"{escaped_query}%")
+            CatalogItem.canonical_name.ilike(f"{query}%")
         )
 
         if game_id:
@@ -503,10 +500,10 @@ class CatalogSearchRepository:
         - image_uri: Card image URL
         - price_usd: Price in cents
         """
-        escaped_name = name.replace("'", "''")
+        # Note: SQLAlchemy's ilike() handles special characters safely, no manual escape needed
 
         stmt = select(CatalogItem).where(
-            CatalogItem.canonical_name.ilike(escaped_name)
+            CatalogItem.canonical_name.ilike(name)
         )
 
         if game_id:
