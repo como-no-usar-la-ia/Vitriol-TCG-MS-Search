@@ -532,3 +532,40 @@ class CatalogSearchRepository:
             })
 
         return versions
+
+    async def find_by_set_and_number(
+        self,
+        session: AsyncSession,
+        set_code: str,
+        collector_number: str,
+        game_id: UUID | None = None,
+    ) -> dict | None:
+        """Find a specific card by set code and collector number.
+
+        This is the most precise way to identify a card, as the combination
+        of set_code + collector_number is unique.
+
+        Args:
+            session: Database session
+            set_code: Set code (e.g., "ONE", "BRO", "LAI-001")
+            collector_number: Collector number (e.g., "123", "001")
+            game_id: Optional game filter
+
+        Returns:
+            Card dict or None if not found
+        """
+        # Normalize set code to __REDACTADO_PASSWORDS__ for case-insensitive match
+        set_code_normalized = set_code.lower().strip()
+
+        stmt = select(CatalogItem).where(
+            func.lower(CatalogItem.set_code) == set_code_normalized,
+            CatalogItem.collector_number == collector_number,
+        )
+
+        if game_id:
+            stmt = stmt.where(CatalogItem.game_id == game_id)
+
+        result = await session.execute(stmt)
+        item = result.scalar_one_or_none()
+
+        return item.to_dict() if item else None

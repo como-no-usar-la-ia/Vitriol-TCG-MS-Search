@@ -375,6 +375,47 @@ async def get_card_versions(
     )
 
 
+@router.get("/by-set", response_model=CatalogItemResponse | None)
+async def find_by_set_and_number(
+    tenant_id: TenantIdDep,
+    user_id: UserIdDep,
+    correlation_id: CorrelationIdDep,
+    session: DbSessionDep,
+    set_code: str = Query(..., min_length=1, max_length=20, description="Set code (e.g., 'ONE', 'BRO')"),
+    collector_number: str = Query(..., min_length=1, max_length=10, description="Collector number (e.g., '123')"),
+    game_id: UUID | None = Query(None, description="Filter by game ID"),
+):
+    """
+    Find a specific card by set code and collector number.
+
+    This is the most precise way to identify a card, as the combination
+    of set_code + collector_number is unique.
+
+    Use this for OCR-based matching where you have the set info from
+    the bottom of the card.
+    """
+    logger.info(
+        "Find by set and number request",
+        extra={
+            "tenant_id": str(tenant_id),
+            "user_id": user_id,
+            "correlation_id": correlation_id,
+            "set_code": set_code,
+            "collector_number": collector_number,
+        },
+    )
+
+    repo = CatalogSearchRepository()
+    item = await repo.find_by_set_and_number(
+        session=session,
+        set_code=set_code,
+        collector_number=collector_number,
+        game_id=game_id,
+    )
+
+    return item
+
+
 @health_router.get("/health", tags=["Health"])
 async def health_check() -> HealthResponse:
     """Health check endpoint."""
