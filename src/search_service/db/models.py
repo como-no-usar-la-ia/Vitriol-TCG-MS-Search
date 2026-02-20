@@ -6,7 +6,7 @@ This model reflects the actual database schema of catalog_item table.
 from datetime import datetime, timezone
 from uuid import UUID
 
-from sqlalchemy import Boolean, Date, Integer, String, Text, Numeric
+from sqlalchemy import BigInteger, Boolean, Date, Index, Integer, String, Text, Numeric
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -33,16 +33,16 @@ class CatalogItem(Base):
     id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
 
     # Game and set
-    game_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False, index=True)
-    set_code: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
-    set_name: Mapped[str | None] = mapped_column(String(300), nullable=True, index=True)
+    game_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    set_code: Mapped[str] = mapped_column(String(20), nullable=False)
+    set_name: Mapped[str | None] = mapped_column(String(300), nullable=True)
     collector_number: Mapped[str] = mapped_column(String(20), nullable=False)
 
     # Card identity
-    canonical_name: Mapped[str] = mapped_column(String(300), nullable=False, index=True)
+    canonical_name: Mapped[str] = mapped_column(String(300), nullable=False)
 
     # Card details
-    rarity: Mapped[str | None] = mapped_column(String(20), nullable=True, index=True)
+    rarity: Mapped[str | None] = mapped_column(String(20), nullable=True)
     type_line: Mapped[str | None] = mapped_column(String(300), nullable=True)
     oracle_text: Mapped[str | None] = mapped_column(Text, nullable=True)
 
@@ -61,9 +61,9 @@ class CatalogItem(Base):
     released_at: Mapped[datetime | None] = mapped_column(Date, nullable=True)
 
     # Prices (stored as integers in cents/eurocents)
-    price_usd: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
-    price_usd_foil: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
-    price_eur: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    price_usd: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    price_usd_foil: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    price_eur: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
     # Flags
     is_reprint: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
@@ -75,6 +75,13 @@ class CatalogItem(Base):
     )
     updated_at: Mapped[datetime] = mapped_column(
         nullable=False, default=utc_now
+    )
+
+    # Explicit indexes matching DB schema
+    __table_args__ = (
+        Index("idx_catalog_item_game", "game_id"),
+        Index("idx_catalog_item_name", "canonical_name"),
+        Index("idx_catalog_item_set", "set_code"),
     )
 
     # Helper methods to extract values from attributes JSON
