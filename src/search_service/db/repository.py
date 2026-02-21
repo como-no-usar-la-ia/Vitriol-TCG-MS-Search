@@ -24,8 +24,6 @@ class SearchFilter:
     color_identity: str | None = None  # "exact", "include", "any"
     min_cmc: float | None = None
     max_cmc: float | None = None
-    min_price: float | None = None  # Minimum price in USD (dollars, not cents)
-    max_price: float | None = None  # Maximum price in USD (dollars, not cents)
     card_type: str | None = None  # "Creature", "Instant", etc.
 
 
@@ -182,10 +180,6 @@ class CatalogSearchRepository:
             conditions.append(CatalogItem.cmc >= filters.min_cmc)
         if filters.max_cmc is not None:
             conditions.append(CatalogItem.cmc <= filters.max_cmc)
-        if filters.min_price is not None:
-            conditions.append(CatalogItem.price_usd >= int(filters.min_price * 100))
-        if filters.max_price is not None:
-            conditions.append(CatalogItem.price_usd <= int(filters.max_price * 100))
 
         if conditions:
             stmt = stmt.where(and_(*conditions))
@@ -221,10 +215,6 @@ class CatalogSearchRepository:
             count_conditions.append(CatalogItem.cmc >= filters.min_cmc)
         if filters.max_cmc is not None:
             count_conditions.append(CatalogItem.cmc <= filters.max_cmc)
-        if filters.min_price is not None:
-            count_conditions.append(CatalogItem.price_usd >= int(filters.min_price * 100))
-        if filters.max_price is not None:
-            count_conditions.append(CatalogItem.price_usd <= int(filters.max_price * 100))
 
         if count_conditions:
             count_stmt = count_stmt.where(and_(*count_conditions))
@@ -498,7 +488,6 @@ class CatalogSearchRepository:
         - rarity: Card rarity
         - released_at: Release date
         - image_uri: Card image URL
-        - price_usd: Price in cents
         """
         # Note: SQLAlchemy's ilike() handles special characters safely, no manual escape needed
 
@@ -527,8 +516,6 @@ class CatalogSearchRepository:
                 "rarity": item.rarity,
                 "released_at": item.released_at.isoformat() if item.released_at else None,
                 "image_uri": item.image_uri,
-                "price_usd": item.price_usd / 100 if item.price_usd else None,
-                "price_usd_foil": item.price_usd_foil / 100 if item.price_usd_foil else None,
             })
 
         return versions

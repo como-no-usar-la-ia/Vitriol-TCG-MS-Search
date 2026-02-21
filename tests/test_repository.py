@@ -121,22 +121,6 @@ class TestCatalogSearchRepository:
             assert 1.0 <= item["cmc"] <= 1.5
 
     @pytest.mark.asyncio
-    async def test_search_with_price_filter(self, db_session, sample_catalog_items):
-        """Test search with price filter."""
-        repo = CatalogSearchRepository()
-        filters = SearchFilter(min_price=0.5, max_price=2.0)
-        result = await repo.search(
-            session=db_session,
-            query="",
-            filters=filters,
-            page=1,
-            limit=10,
-        )
-
-        # Should find Lightning Bolt ($1.00) and Counterspell ($0.50)
-        assert result.total == 2
-
-    @pytest.mark.asyncio
     async def test_search_color_exact(self, db_session, sample_catalog_items):
         """Test color filter with exact mode."""
         repo = CatalogSearchRepository()

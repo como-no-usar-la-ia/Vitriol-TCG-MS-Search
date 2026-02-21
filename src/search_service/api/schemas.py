@@ -35,8 +35,6 @@ class SearchRequest(BaseModel):
     )
     min_cmc: float | None = Field(None, ge=0, le=20, description="Minimum converted mana cost")
     max_cmc: float | None = Field(None, ge=0, le=20, description="Maximum converted mana cost")
-    min_price: float | None = Field(None, ge=0, description="Minimum price in USD")
-    max_price: float | None = Field(None, ge=0, description="Maximum price in USD")
     card_type: str | None = Field(None, max_length=100, description="Filter by card type")
 
     @field_validator("colors", mode="before")
@@ -97,9 +95,6 @@ class CatalogItemResponse(BaseModel):
     image_uri: str | None
     image_uri_small: str | None
     released_at: str | None
-    price_usd: int | None
-    price_usd_foil: int | None
-    price_eur: int | None
     is_reprint: bool
     is_digital: bool
     attributes: dict[str, Any]
@@ -192,8 +187,6 @@ class CardVersionItem(BaseModel):
     rarity: str | None = Field(None, description="Card rarity")
     released_at: str | None = Field(None, description="Release date (ISO format)")
     image_uri: str | None = Field(None, description="Card image URL")
-    price_usd: float | None = Field(None, description="Price in USD (dollars)")
-    price_usd_foil: float | None = Field(None, description="Foil price in USD (dollars)")
 
 
 class CardVersionsResponse(BaseModel):

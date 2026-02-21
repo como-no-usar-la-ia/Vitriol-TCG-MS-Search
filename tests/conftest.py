@@ -65,53 +65,10 @@ async def test_engine(test_settings: Settings):
         poolclass=NullPool,
     )
 
-    # Create tables
-    async with engine.begin() as conn:
-        # Enable pg_trgm extension (optional)
-        try:
-            await conn.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
-        except Exception:
-            pass  # Extension may not be available
-
-        # Create catalog_item table manually (matches actual schema as of 2026-02-06)
-        await conn.execute(text("""
-            CREATE TABLE IF NOT EXISTS catalog_item (
-                id UUID PRIMARY KEY,
-                game_id UUID NOT NULL,
-                set_code VARCHAR(20) NOT NULL,
-                set_name VARCHAR(300),
-                collector_number VARCHAR(20) NOT NULL,
-                canonical_name VARCHAR(300) NOT NULL,
-                rarity VARCHAR(20),
-                type_line VARCHAR(300),
-                oracle_text TEXT,
-                mana_cost VARCHAR(100),
-                cmc NUMERIC(10, 2),
-                attributes JSONB NOT NULL DEFAULT '{}',
-                image_uri TEXT,
-                image_uri_small TEXT,
-                released_at DATE,
-                price_usd INTEGER,
-                price_usd_foil INTEGER,
-                price_eur INTEGER,
-                is_reprint BOOLEAN NOT NULL DEFAULT FALSE,
-                is_digital BOOLEAN NOT NULL DEFAULT FALSE,
-                created_at TIMESTAMP NOT NULL,
-                updated_at TIMESTAMP NOT NULL
-            );
-        """))
-
-        # Create indexes
-        await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_catalog_game_id ON catalog_item(game_id)"))
-        await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_catalog_set_code ON catalog_item(set_code)"))
-        await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_catalog_rarity ON catalog_item(rarity)"))
-        await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_catalog_canonical_name ON catalog_item(canonical_name)"))
+    # Schema is managed by Alembic migrations, not by tests
+    # The test database (mtcg_test) should be synchronized via: make alembic-upgrade-test
 
     yield engine
-
-    # Drop table
-    async with engine.begin() as conn:
-        await conn.execute(text("DROP TABLE IF EXISTS catalog_item CASCADE"))
 
     await engine.dispose()
 
@@ -142,11 +99,12 @@ async def sample_game_id(db_session: AsyncSession) -> uuid.UUID:
     game_code = f"test-{game_id.hex[:8]}"
 
     # Create the game record first
+    now = utc_now()
     await db_session.execute(text("""
-        INSERT INTO game (id, code, name)
-        VALUES (:gid, :code, :name)
+        INSERT INTO game (id, code, name, is_active, created_at, updated_at)
+        VALUES (:gid, :code, :name, true, :now, :now)
         ON CONFLICT (id) DO NOTHING
-    """), {"gid": str(game_id), "code": game_code, "name": "Test Game"})
+    """), {"gid": str(game_id), "code": game_code, "name": "Test Game", "now": now})
     await db_session.commit()
 
     return game_id
@@ -182,9 +140,6 @@ async def sample_catalog_items(db_session: AsyncSession, sample_game_id: uuid.UU
             image_uri="https://example.com/lightning-bolt.jpg",
             image_uri_small="https://example.com/lightning-bolt-small.jpg",
             released_at=date(2022, 2, 18),
-            price_usd=100,  # $1.00 (in cents)
-            price_usd_foil=300,  # $3.00
-            price_eur=80,  # €0.80
             is_reprint=False,
             is_digital=False,
             created_at=now,
@@ -212,9 +167,6 @@ async def sample_catalog_items(db_session: AsyncSession, sample_game_id: uuid.UU
             image_uri="https://example.com/black-lotus.jpg",
             image_uri_small="https://example.com/black-lotus-small.jpg",
             released_at=date(2022, 2, 18),
-            price_usd=50000,  # $500.00 (in cents)
-            price_usd_foil=None,
-            price_eur=45000,  # €450.00
             is_reprint=False,
             is_digital=False,
             created_at=now,
@@ -242,9 +194,6 @@ async def sample_catalog_items(db_session: AsyncSession, sample_game_id: uuid.UU
             image_uri="https://example.com/counterspell.jpg",
             image_uri_small="https://example.com/counterspell-small.jpg",
             released_at=date(2022, 9, 1),
-            price_usd=50,  # $0.50 (in cents)
-            price_usd_foil=150,  # $1.50
-            price_eur=40,  # €0.40
             is_reprint=False,
             is_digital=False,
             created_at=now,
@@ -272,9 +221,6 @@ async def sample_catalog_items(db_session: AsyncSession, sample_game_id: uuid.UU
             image_uri="https://example.com/giant-growth.jpg",
             image_uri_small="https://example.com/giant-growth-small.jpg",
             released_at=date(2022, 9, 1),
-            price_usd=10,  # $0.10 (in cents)
-            price_usd_foil=30,  # $0.30
-            price_eur=8,  # €0.08
             is_reprint=False,
             is_digital=False,
             created_at=now,

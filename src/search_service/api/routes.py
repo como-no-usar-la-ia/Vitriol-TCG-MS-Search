@@ -70,8 +70,6 @@ async def search_catalog(
         color_identity=request.color_mode,
         min_cmc=request.min_cmc,
         max_cmc=request.max_cmc,
-        min_price=request.min_price,
-        max_price=request.max_price,
         card_type=request.card_type,
     )
 
@@ -110,8 +108,6 @@ async def search_catalog_get(
     color_mode: str = Query("include", pattern="^(exact|include|any)$", description="Color mode"),
     min_cmc: float | None = Query(None, ge=0, le=20, description="Minimum CMC"),
     max_cmc: float | None = Query(None, ge=0, le=20, description="Maximum CMC"),
-    min_price: float | None = Query(None, ge=0, description="Minimum price in USD"),
-    max_price: float | None = Query(None, ge=0, description="Maximum price in USD"),
     card_type: str | None = Query(None, description="Filter by card type"),
 ):
     """
@@ -140,8 +136,6 @@ async def search_catalog_get(
         color_identity=color_mode,
         min_cmc=min_cmc,
         max_cmc=max_cmc,
-        min_price=min_price,
-        max_price=max_price,
         card_type=card_type,
     )
 
