@@ -171,7 +171,7 @@ class CatalogSearchRepository:
         if filters.game_id:
             conditions.append(CatalogItem.game_id == filters.game_id)
         if filters.set_code:
-            conditions.append(CatalogItem.set_code == filters.set_code)
+            conditions.append(func.lower(CatalogItem.set_code) == filters.set_code.lower())
         if filters.rarity:
             conditions.append(CatalogItem.rarity == filters.rarity)
         if filters.card_type:
@@ -206,7 +206,7 @@ class CatalogSearchRepository:
         if filters.game_id:
             count_conditions.append(CatalogItem.game_id == filters.game_id)
         if filters.set_code:
-            count_conditions.append(CatalogItem.set_code == filters.set_code)
+            count_conditions.append(func.lower(CatalogItem.set_code) == filters.set_code.lower())
         if filters.rarity:
             count_conditions.append(CatalogItem.rarity == filters.rarity)
         if filters.card_type:
