@@ -22,6 +22,7 @@ from search_service.api.schemas import (
     HealthResponse,
     UniqueNamesResponse,
     CardVersionsResponse,
+    TranslatedNameResponse,
 )
 from search_service.db.repository import CatalogSearchRepository, SearchFilter
 
@@ -366,6 +367,88 @@ async def get_card_versions(
         name=name,
         total=len(versions),
         versions=versions,
+    )
+
+
+@router.get("/by-translated-name", response_model=TranslatedNameResponse)
+async def find_by_translated_name(
+    tenant_id: TenantIdDep,
+    user_id: UserIdDep,
+    correlation_id: CorrelationIdDep,
+    session: DbSessionDep,
+    name: str = Query(..., min_length=1, max_length=300, description="Card name in target language"),
+    lang: str = Query(..., description="Language code: es, fr, it, pt, de", pattern="^(es|fr|it|pt|de)$"),
+    game_id: UUID | None = Query(None, description="Filter by game ID"),
+    limit: int = Query(10, ge=1, le=20, description="Maximum results"),
+):
+    """
+    Find cards by their printed name in a non-English language.
+
+    Uses the printed_name_{lang} columns populated by the import-translations
+    CLI command. Returns cards whose printed name matches the query (exact
+    case-insensitive first, then partial ILIKE fallback).
+
+    The 'name' field in each result item is the English canonical name.
+    This endpoint is primarily used by the BFF OCR flow to resolve a
+    non-English OCR-detected name to its English canonical form.
+    """
+    logger.info(
+        "Translated name lookup request",
+        extra={
+            "tenant_id": str(tenant_id),
+            "user_id": user_id,
+            "correlation_id": correlation_id,
+            "query_name": name,
+            "lang": lang,
+        },
+    )
+
+    repo = CatalogSearchRepository()
+    items = await repo.find_by_translated_name(
+        session=session,
+        name=name,
+        lang=lang,
+        game_id=game_id,
+        limit=limit,
+    )
+
+    return TranslatedNameResponse(
+        items=items,
+        name=name,
+        lang=lang,
+        total=len(items),
+    )
+
+
+@router.get("/by-any-translated-name", response_model=TranslatedNameResponse)
+async def find_by_any_translated_name(
+    tenant_id: TenantIdDep,
+    user_id: UserIdDep,
+    correlation_id: CorrelationIdDep,
+    session: DbSessionDep,
+    name: str = Query(..., min_length=1, max_length=300, description="Card name in any non-English language"),
+    game_id: UUID | None = Query(None, description="Filter by game ID"),
+    limit: int = Query(10, ge=1, le=20, description="Maximum results"),
+):
+    """
+    Find cards by printed name across ALL supported non-English languages.
+
+    Useful when language detection fails (e.g., Spanish names without accents
+    like "Tolsimir Sangrelobo"). Searches printed_name_es/fr/it/pt/de at once.
+    """
+    repo = CatalogSearchRepository()
+    items = await repo.find_by_any_translated_name(
+        session=session,
+        name=name,
+        game_id=game_id,
+        limit=limit,
+    )
+
+    return TranslatedNameResponse(
+        items=items,
+        name=name,
+        lang="any",
+        total=len(items),
     )
 
 

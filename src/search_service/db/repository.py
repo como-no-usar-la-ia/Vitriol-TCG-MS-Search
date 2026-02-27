@@ -3,6 +3,7 @@
 import logging
 import re
 from dataclasses import dataclass
+from itertools import product
 from uuid import UUID
 
 from sqlalchemy import and_, func, or_, select, cast, JSON, literal_column, text
@@ -12,6 +13,79 @@ from search_service.db.models import CatalogItem
 
 
 logger = logging.getLogger(__name__)
+
+
+def _generate_ocr_variants(name: str) -> list[str]:
+    """Generate variants of a card name to handle common OCR errors.
+
+    OCR often misreads accented characters as their unaccented equivalents:
+    - ñ → n, Ñ → N
+    - á/à/â → a, é/è/ê → e, etc.
+
+    Returns variants in priority order:
+    1. Simple n→ñ substitutions only (most likely OCR error)
+    2. Full accent combinations (fallback)
+
+    Args:
+        name: Original card name from OCR (e.g., "Mecarana protectora")
+
+    Returns:
+        List of variants (e.g., ["Mecaraña protectora", ...])
+    """
+    variants = []
+
+    # Priority 1: Simple n→ñ substitutions only (most common OCR error for Spanish)
+    n_positions = [i for i, c in enumerate(name) if c in ('n', 'N')]
+    if n_positions:
+        for combo in product(*[(['n', 'ñ'] if c == 'n' else ['N', 'Ñ']) for c in [name[i] for i in n_positions]]):
+            name_list = list(name)
+            for pos, char in zip(n_positions, combo):
+                name_list[pos] = char
+            variant = ''.join(name_list)
+            if variant != name:
+                variants.append(variant)
+
+    # Priority 2: Full accent substitutions (but limited)
+    # Common OCR substitutions: unaccented → possible accented versions
+    substitutions = {
+        'n': ['ñ'],
+        'N': ['Ñ'],
+        'a': ['á', 'à', 'â', 'ã'],
+        'A': ['Á', 'À', 'Â', 'Ã'],
+        'e': ['é', 'è', 'ê'],
+        'E': ['É', 'È', 'Ê'],
+        'i': ['í', 'ì', 'î'],
+        'I': ['Í', 'Ì', 'Î'],
+        'o': ['ó', 'ò', 'ô', 'õ'],
+        'O': ['Ó', 'Ò', 'Ô', 'Õ'],
+        'u': ['ú', 'ù', 'û', 'ü'],
+        'U': ['Ú', 'Ù', 'Û', 'Ü'],
+    }
+
+    # Find positions of characters that have substitutions
+    positions = []
+    chars_at_pos = []
+    for i, char in enumerate(name):
+        if char in substitutions:
+            positions.append(i)
+            chars_at_pos.append(substitutions[char])
+
+    if positions:
+        # Limit combinations to prevent explosion
+        max_variants = 30
+        count = 0
+        for combo in product(*chars_at_pos):
+            if count >= max_variants:
+                break
+            name_list = list(name)
+            for pos, char in zip(positions, combo):
+                name_list[pos] = char
+            variant = ''.join(name_list)
+            if variant != name and variant not in variants:
+                variants.append(variant)
+                count += 1
+
+    return variants
 
 
 @dataclass
@@ -429,44 +503,68 @@ class CatalogSearchRepository:
         This is useful for autocomplete where you want to show unique names
         and then let the user select which version/print to add.
         """
-        # Note: SQLAlchemy's ilike() handles special characters safely, no manual escape needed
+        query_normalized = query.strip()
 
-        # Build the query with window functions
-        stmt = select(
-            CatalogItem.canonical_name,
-            func.count().over(partition_by=CatalogItem.canonical_name).label("print_count"),
-            CatalogItem.id,
-            CatalogItem.set_code,
-            CatalogItem.image_uri,
-        ).where(
-            CatalogItem.canonical_name.ilike(f"{query}%")
-        )
+        # Helper to execute the search
+        async def _do_search(search_term: str) -> list[dict]:
+            stmt = select(
+                CatalogItem.canonical_name,
+                func.count().over(partition_by=CatalogItem.canonical_name).label("print_count"),
+                CatalogItem.id,
+                CatalogItem.set_code,
+                CatalogItem.image_uri,
+            ).where(
+                CatalogItem.canonical_name.ilike(f"{search_term}%")
+            )
 
-        if game_id:
-            stmt = stmt.where(CatalogItem.game_id == game_id)
+            if game_id:
+                stmt = stmt.where(CatalogItem.game_id == game_id)
 
-        # Order by name and get first of each group
-        stmt = stmt.order_by(CatalogItem.canonical_name, CatalogItem.released_at.desc().nullslast())
-        stmt = stmt.limit(limit * 10)  # Get more to account for duplicates
+            stmt = stmt.order_by(CatalogItem.canonical_name, CatalogItem.released_at.desc().nullslast())
+            stmt = stmt.limit(limit * 10)
 
-        result = await session.execute(stmt)
+            result = await session.execute(stmt)
 
-        # Group by name and take first occurrence
-        seen_names = set()
-        unique_cards = []
+            seen_names = set()
+            unique_cards = []
 
-        for row in result.all():
-            name = row.canonical_name
-            if name not in seen_names:
-                seen_names.add(name)
-                unique_cards.append({
-                    "name": name,
-                    "print_count": row.print_count,
-                    "representative_id": str(row.id),
-                    "representative_set": row.set_code,
-                    "image_uri": row.image_uri,
-                })
-                if len(unique_cards) >= limit:
+            for row in result.all():
+                name = row.canonical_name
+                if name not in seen_names:
+                    seen_names.add(name)
+                    unique_cards.append({
+                        "name": name,
+                        "print_count": row.print_count,
+                        "representative_id": str(row.id),
+                        "representative_set": row.set_code,
+                        "image_uri": row.image_uri,
+                    })
+                    if len(unique_cards) >= limit:
+                        break
+
+            return unique_cards
+
+        # Try exact prefix search first
+        unique_cards = await _do_search(query_normalized)
+
+        # If no results, try OCR variants (handles n→ñ, o→ó, etc.)
+        if not unique_cards:
+            variants = _generate_ocr_variants(query_normalized)
+            logger.info(
+                "No exact match for '%s' in names search, trying %d OCR variants",
+                query_normalized, len(variants)
+            )
+
+            for variant in variants:
+                if variant.lower() == query_normalized.lower():
+                    continue
+
+                unique_cards = await _do_search(variant)
+                if unique_cards:
+                    logger.info(
+                        "Found names using OCR variant: '%s' -> '%s'",
+                        query_normalized, variant
+                    )
                     break
 
         return unique_cards
@@ -489,25 +587,58 @@ class CatalogSearchRepository:
         - released_at: Release date
         - image_uri: Card image URL
         """
-        # Note: SQLAlchemy's ilike() handles special characters safely, no manual escape needed
+        name_normalized = name.strip()
 
+        # Try exact case-insensitive match first using lower() for proper Unicode handling
         stmt = select(CatalogItem).where(
-            CatalogItem.canonical_name.ilike(name)
+            func.lower(CatalogItem.canonical_name) == name_normalized.lower()
         )
 
         if game_id:
             stmt = stmt.where(CatalogItem.game_id == game_id)
 
-        # Order by release date (newest first), then by set code
         stmt = stmt.order_by(
             CatalogItem.released_at.desc().nullslast(),
             CatalogItem.set_code
         )
 
         result = await session.execute(stmt)
-        versions = []
+        items = result.scalars().all()
 
-        for item in result.scalars().all():
+        # If no exact match, try OCR variants (handles n→ñ, o→ó, etc.)
+        if not items:
+            variants = _generate_ocr_variants(name_normalized)
+            logger.info(
+                "No exact match for '%s', trying %d OCR variants",
+                name_normalized, len(variants)
+            )
+
+            for variant in variants:
+                if variant.lower() == name_normalized.lower():
+                    continue  # Skip the original we already tried
+
+                stmt = select(CatalogItem).where(
+                    func.lower(CatalogItem.canonical_name) == variant.lower()
+                )
+                if game_id:
+                    stmt = stmt.where(CatalogItem.game_id == game_id)
+                stmt = stmt.order_by(
+                    CatalogItem.released_at.desc().nullslast(),
+                    CatalogItem.set_code
+                )
+
+                result = await session.execute(stmt)
+                items = result.scalars().all()
+
+                if items:
+                    logger.info(
+                        "Found match using OCR variant: '%s' -> '%s'",
+                        name_normalized, variant
+                    )
+                    break
+
+        versions = []
+        for item in items:
             versions.append({
                 "id": str(item.id),
                 "set_code": item.set_code,
@@ -519,6 +650,115 @@ class CatalogSearchRepository:
             })
 
         return versions
+
+    async def find_by_translated_name(
+        self,
+        session: AsyncSession,
+        name: str,
+        lang: str,
+        game_id: UUID | None = None,
+        limit: int = 10,
+    ) -> list[dict]:
+        """Find catalog items by their printed name in a specific language.
+
+        Uses the printed_name_{lang} columns populated by import-translations.
+        First tries exact match, then falls back to partial ILIKE.
+
+        Args:
+            session: Database session
+            name: Printed card name in the target language (e.g., "Dragón de Shivan")
+            lang: Language code: es, fr, it, pt, de
+            game_id: Optional game filter
+            limit: Maximum results to return
+
+        Returns:
+            List of matching card dicts (canonical_name in "name" key)
+        """
+        lang_col_map = {
+            "es": CatalogItem.printed_name_es,
+            "fr": CatalogItem.printed_name_fr,
+            "it": CatalogItem.printed_name_it,
+            "pt": CatalogItem.printed_name_pt,
+            "de": CatalogItem.printed_name_de,
+        }
+        col = lang_col_map.get(lang)
+        if col is None:
+            return []
+
+        name_normalized = name.strip()
+
+        # Step 1: exact case-insensitive match
+        stmt = select(CatalogItem).where(
+            func.lower(col) == name_normalized.lower()
+        )
+        if game_id:
+            stmt = stmt.where(CatalogItem.game_id == game_id)
+        stmt = stmt.order_by(CatalogItem.released_at.desc().nullslast()).limit(limit)
+
+        result = await session.execute(stmt)
+        items = [item.to_dict() for item in result.scalars().all()]
+
+        if items:
+            return items
+
+        # Step 2: partial match fallback
+        stmt = select(CatalogItem).where(
+            col.ilike(f"%{name_normalized}%")
+        )
+        if game_id:
+            stmt = stmt.where(CatalogItem.game_id == game_id)
+        stmt = stmt.order_by(CatalogItem.released_at.desc().nullslast()).limit(limit)
+
+        result = await session.execute(stmt)
+        return [item.to_dict() for item in result.scalars().all()]
+
+    async def find_by_any_translated_name(
+        self,
+        session: AsyncSession,
+        name: str,
+        game_id: UUID | None = None,
+        limit: int = 10,
+    ) -> list[dict]:
+        """Find catalog items by printed name across ALL supported languages.
+
+        Useful when language detection fails (e.g., Spanish names without accents
+        like "Tolsimir Sangrelobo"). Searches es, fr, it, pt, de columns at once.
+
+        Returns:
+            List of matching card dicts (canonical_name in "name" key)
+        """
+        name_normalized = name.strip()
+        lang_cols = [
+            CatalogItem.printed_name_es,
+            CatalogItem.printed_name_fr,
+            CatalogItem.printed_name_it,
+            CatalogItem.printed_name_pt,
+            CatalogItem.printed_name_de,
+        ]
+
+        # Step 1: exact case-insensitive + accent-insensitive match.
+        # Uses unaccent() on both sides so OCR output that lost accents
+        # (e.g. "Dragon de Shivan") still matches the stored form ("Dragón de Shivan").
+        unaccent_name = func.unaccent(name_normalized.lower())
+        exact_conds = [func.unaccent(func.lower(col)) == unaccent_name for col in lang_cols]
+        stmt = select(CatalogItem).where(or_(*exact_conds))
+        if game_id:
+            stmt = stmt.where(CatalogItem.game_id == game_id)
+        stmt = stmt.order_by(CatalogItem.released_at.desc().nullslast()).limit(limit)
+        result = await session.execute(stmt)
+        items = [item.to_dict() for item in result.scalars().all()]
+        if items:
+            return items
+
+        # Step 2: partial accent-insensitive ILIKE fallback
+        ilike_pattern = f"%{name_normalized}%"
+        ilike_conds = [func.unaccent(col).ilike(func.unaccent(ilike_pattern)) for col in lang_cols]
+        stmt = select(CatalogItem).where(or_(*ilike_conds))
+        if game_id:
+            stmt = stmt.where(CatalogItem.game_id == game_id)
+        stmt = stmt.order_by(CatalogItem.released_at.desc().nullslast()).limit(limit)
+        result = await session.execute(stmt)
+        return [item.to_dict() for item in result.scalars().all()]
 
     async def find_by_set_and_number(
         self,

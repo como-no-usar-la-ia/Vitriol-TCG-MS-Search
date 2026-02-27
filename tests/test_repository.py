@@ -263,3 +263,168 @@ class TestCatalogSearchRepository:
 
         assert "Instant" in types
         assert "Artifact" in types
+
+
+class TestFindByTranslatedName:
+    """Tests for CatalogSearchRepository.find_by_translated_name()."""
+
+    @pytest.mark.asyncio
+    async def test_exact_match_spanish(self, db_session, catalog_items_with_translations):
+        """Exact Spanish name returns the correct canonical card."""
+        repo = CatalogSearchRepository()
+        results = await repo.find_by_translated_name(
+            session=db_session,
+            name="Rayo",
+            lang="es",
+        )
+
+        assert len(results) == 1
+        assert results[0]["name"] == "Lightning Bolt"
+        assert results[0].get("printed_name_es") == "Rayo"
+
+    @pytest.mark.asyncio
+    async def test_exact_match_case_insensitive(self, db_session, catalog_items_with_translations):
+        """Case-insensitive exact match works for Spanish names."""
+        repo = CatalogSearchRepository()
+        results = await repo.find_by_translated_name(
+            session=db_session,
+            name="rayo",
+            lang="es",
+        )
+
+        assert len(results) == 1
+        assert results[0]["name"] == "Lightning Bolt"
+
+    @pytest.mark.asyncio
+    async def test_exact_match_french(self, db_session, catalog_items_with_translations):
+        """Exact French name returns the correct canonical card."""
+        repo = CatalogSearchRepository()
+        results = await repo.find_by_translated_name(
+            session=db_session,
+            name="Dragon de Shiv",
+            lang="fr",
+        )
+
+        assert len(results) == 1
+        assert results[0]["name"] == "Shivan Dragon"
+
+    @pytest.mark.asyncio
+    async def test_partial_match_fallback(self, db_session, catalog_items_with_translations):
+        """Partial match (ILIKE fallback) works when exact match fails."""
+        repo = CatalogSearchRepository()
+        results = await repo.find_by_translated_name(
+            session=db_session,
+            name="Dragón",  # Partial — matches "Dragón de Shivan"
+            lang="es",
+        )
+
+        assert len(results) >= 1
+        assert any(r["name"] == "Shivan Dragon" for r in results)
+
+    @pytest.mark.asyncio
+    async def test_unsupported_language_returns_empty(self, db_session, catalog_items_with_translations):
+        """Unsupported language code returns empty list without error."""
+        repo = CatalogSearchRepository()
+        results = await repo.find_by_translated_name(
+            session=db_session,
+            name="Rayo",
+            lang="zh",  # Not supported
+        )
+
+        assert results == []
+
+    @pytest.mark.asyncio
+    async def test_no_translation_populated_returns_empty(self, db_session, catalog_items_with_translations):
+        """Returns empty list for a language not yet populated."""
+        repo = CatalogSearchRepository()
+        # Portuguese is not populated in catalog_items_with_translations
+        results = await repo.find_by_translated_name(
+            session=db_session,
+            name="Raio",
+            lang="pt",
+        )
+
+        assert results == []
+
+    @pytest.mark.asyncio
+    async def test_name_not_found_returns_empty(self, db_session, catalog_items_with_translations):
+        """Returns empty list when name does not match any printed name."""
+        repo = CatalogSearchRepository()
+        results = await repo.find_by_translated_name(
+            session=db_session,
+            name="Contrahechizo",  # Spanish for Counterspell — not in fixture
+            lang="es",
+        )
+
+        assert results == []
+
+    @pytest.mark.asyncio
+    async def test_limit_respected(self, db_session, catalog_items_with_translations):
+        """Limit parameter restricts number of results."""
+        repo = CatalogSearchRepository()
+        results = await repo.find_by_translated_name(
+            session=db_session,
+            name="D",  # Partial — matches multiple via ILIKE
+            lang="es",
+            limit=1,
+        )
+
+        assert len(results) <= 1
+
+
+class TestFindByAnyTranslatedName:
+    """Tests for CatalogSearchRepository.find_by_any_translated_name()."""
+
+    @pytest.mark.asyncio
+    async def test_finds_by_spanish_name_without_accents(self, db_session, catalog_items_with_translations):
+        """Finds a card by Spanish name that has no accented characters."""
+        repo = CatalogSearchRepository()
+        # "Dragón de Shivan" has an accent — but "Shivan Dragon" has no accent in Spanish
+        # Using "Rayo" (exact match) to verify the cross-language search works
+        results = await repo.find_by_any_translated_name(
+            session=db_session,
+            name="Rayo",
+        )
+
+        assert len(results) >= 1
+        assert results[0]["name"] == "Lightning Bolt"
+
+    @pytest.mark.asyncio
+    async def test_finds_across_multiple_languages(self, db_session, catalog_items_with_translations):
+        """Finds a card using a French name (not Spanish)."""
+        repo = CatalogSearchRepository()
+        results = await repo.find_by_any_translated_name(
+            session=db_session,
+            name="Dragon de Shiv",
+        )
+
+        assert len(results) >= 1
+        assert results[0]["name"] == "Shivan Dragon"
+
+    @pytest.mark.asyncio
+    async def test_no_match_returns_empty(self, db_session, catalog_items_with_translations):
+        """Returns empty list when name not found in any language."""
+        repo = CatalogSearchRepository()
+        results = await repo.find_by_any_translated_name(
+            session=db_session,
+            name="Zxqwerty Nonexistent",
+        )
+
+        assert results == []
+
+    @pytest.mark.asyncio
+    async def test_finds_when_ocr_drops_accent(self, db_session, catalog_items_with_translations):
+        """Finds a card even when OCR loses accents from the printed name.
+
+        The DB stores 'Dragón de Shivan' (with accent on ó) but OCR reads
+        'Dragon de Shivan' (without accent). The search must still resolve
+        to the correct card via accent-insensitive comparison.
+        """
+        repo = CatalogSearchRepository()
+        results = await repo.find_by_any_translated_name(
+            session=db_session,
+            name="Dragon de Shivan",
+        )
+
+        assert len(results) >= 1
+        assert results[0]["name"] == "Shivan Dragon"

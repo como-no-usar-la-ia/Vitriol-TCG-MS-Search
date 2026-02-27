@@ -266,3 +266,69 @@ def tenant_id_headers():
         "X-User-ID": "test-user",
         "X-Correlation-ID": "test-correlation-123",
     }
+
+
+@pytest_asyncio.fixture()
+async def catalog_items_with_translations(db_session: AsyncSession, sample_game_id: uuid.UUID):
+    """Insert catalog items that have printed_name_* fields populated for translation tests."""
+    from datetime import date
+
+    now = utc_now()
+
+    oracle_id_bolt = "oracle-lightning-bolt-001"
+
+    items = [
+        CatalogItem(
+            id=uuid.uuid4(),
+            game_id=sample_game_id,
+            set_code="7ed",
+            set_name="Seventh Edition",
+            collector_number="207",
+            canonical_name="Lightning Bolt",
+            rarity="common",
+            type_line="Instant",
+            oracle_text="Deal 3 damage to any target.",
+            mana_cost="{R}",
+            cmc=1.0,
+            attributes={"colors": ["R"], "oracle_id": oracle_id_bolt},
+            image_uri="https://example.com/lb.jpg",
+            image_uri_small=None,
+            released_at=date(1999, 4, 9),
+            is_reprint=True,
+            is_digital=False,
+            printed_name_es="Rayo",
+            printed_name_fr="Éclair foudroyant",
+            printed_name_de="Blitzstrahl",
+            created_at=now,
+            updated_at=now,
+        ),
+        CatalogItem(
+            id=uuid.uuid4(),
+            game_id=sample_game_id,
+            set_code="7ed",
+            set_name="Seventh Edition",
+            collector_number="181",
+            canonical_name="Shivan Dragon",
+            rarity="rare",
+            type_line="Creature — Dragon",
+            oracle_text="Flying. {R}: Shivan Dragon gets +1/+0 until end of turn.",
+            mana_cost="{4}{R}{R}",
+            cmc=6.0,
+            attributes={"colors": ["R"], "oracle_id": "oracle-shivan-dragon-001"},
+            image_uri="https://example.com/sd.jpg",
+            image_uri_small=None,
+            released_at=date(1999, 4, 9),
+            is_reprint=True,
+            is_digital=False,
+            printed_name_es="Dragón de Shivan",
+            printed_name_fr="Dragon de Shiv",
+            created_at=now,
+            updated_at=now,
+        ),
+    ]
+
+    for item in items:
+        db_session.add(item)
+
+    await db_session.flush()
+    return items

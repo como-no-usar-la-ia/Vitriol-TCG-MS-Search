@@ -197,6 +197,23 @@ class CardVersionsResponse(BaseModel):
     versions: list[CardVersionItem]
 
 
+# === Translated Name Search ===
+
+
+class TranslatedNameResponse(BaseModel):
+    """Response from translated name lookup.
+
+    Returns catalog items whose printed name in the requested language
+    matches the query. The 'name' field in each item is the English
+    canonical name, which can be used for downstream catalog lookups.
+    """
+
+    items: list[dict]
+    name: str = Field(..., description="Query name that was searched")
+    lang: str = Field(..., description="Language code that was searched (es/fr/it/pt/de)")
+    total: int = Field(..., description="Number of matches found")
+
+
 # === Health Response ===
 
 

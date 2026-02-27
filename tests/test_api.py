@@ -293,3 +293,90 @@ class TestHealthAPI:
         assert data["service"] == "search-service"
         assert "version" in data
         assert "timestamp" in data
+
+
+class TestByTranslatedNameAPI:
+    """Tests for GET /search/by-translated-name endpoint."""
+
+    @pytest.mark.asyncio
+    async def test_find_spanish_name(
+        self, http_client, tenant_id_headers, catalog_items_with_translations
+    ):
+        """Returns the correct canonical card for a Spanish printed name."""
+        response = await http_client.get(
+            "/search/by-translated-name?name=Rayo&lang=es",
+            headers=tenant_id_headers,
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["lang"] == "es"
+        assert data["name"] == "Rayo"
+        assert data["total"] == 1
+        assert data["items"][0]["name"] == "Lightning Bolt"
+
+    @pytest.mark.asyncio
+    async def test_find_french_name(
+        self, http_client, tenant_id_headers, catalog_items_with_translations
+    ):
+        """Returns the correct canonical card for a French printed name."""
+        response = await http_client.get(
+            "/search/by-translated-name?name=Dragon+de+Shiv&lang=fr",
+            headers=tenant_id_headers,
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["total"] == 1
+        assert data["items"][0]["name"] == "Shivan Dragon"
+
+    @pytest.mark.asyncio
+    async def test_not_found_returns_empty(
+        self, http_client, tenant_id_headers, catalog_items_with_translations
+    ):
+        """Returns empty items list when no match is found."""
+        response = await http_client.get(
+            "/search/by-translated-name?name=Contramagía&lang=es",
+            headers=tenant_id_headers,
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["total"] == 0
+        assert data["items"] == []
+
+    @pytest.mark.asyncio
+    async def test_invalid_lang_returns_422(
+        self, http_client, tenant_id_headers, catalog_items_with_translations
+    ):
+        """Invalid language code returns HTTP 422 validation error."""
+        response = await http_client.get(
+            "/search/by-translated-name?name=Rayo&lang=zh",
+            headers=tenant_id_headers,
+        )
+
+        assert response.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_missing_name_returns_422(
+        self, http_client, tenant_id_headers
+    ):
+        """Missing required name parameter returns HTTP 422."""
+        response = await http_client.get(
+            "/search/by-translated-name?lang=es",
+            headers=tenant_id_headers,
+        )
+
+        assert response.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_missing_lang_returns_422(
+        self, http_client, tenant_id_headers
+    ):
+        """Missing required lang parameter returns HTTP 422."""
+        response = await http_client.get(
+            "/search/by-translated-name?name=Rayo",
+            headers=tenant_id_headers,
+        )
+
+        assert response.status_code == 422
