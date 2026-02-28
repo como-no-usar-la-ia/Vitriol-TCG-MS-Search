@@ -514,7 +514,7 @@ class CatalogSearchRepository:
                 CatalogItem.set_code,
                 CatalogItem.image_uri,
             ).where(
-                CatalogItem.canonical_name.ilike(f"{search_term}%")
+                func.lower(CatalogItem.canonical_name).like(f"{search_term.lower()}%")
             )
 
             if game_id:
