@@ -237,6 +237,11 @@ class CatalogSearchRepository:
                 CatalogItem.canonical_name.ilike(search_pattern),
                 CatalogItem.oracle_text.ilike(search_pattern),
                 CatalogItem.type_line.ilike(search_pattern),
+                CatalogItem.printed_name_es.ilike(search_pattern),
+                CatalogItem.printed_name_fr.ilike(search_pattern),
+                CatalogItem.printed_name_it.ilike(search_pattern),
+                CatalogItem.printed_name_pt.ilike(search_pattern),
+                CatalogItem.printed_name_de.ilike(search_pattern),
             ]
             stmt = stmt.where(or_(*search_conditions))
 
@@ -446,8 +451,8 @@ class CatalogSearchRepository:
             stmt = stmt.where(CatalogItem.game_id == game_id)
 
         result = await session.execute(stmt)
-        # scalars() returns the values directly, not Row objects
-        return result.scalars().all()
+        # scalars() returns the values directly, not Row objects; filter out None
+        return [r for r in result.scalars().all() if r is not None]
 
     async def get_card_types(self, session: AsyncSession, game_id: UUID | None = None) -> list[str]:
         """Get unique card types (Creature, Instant, etc.).
