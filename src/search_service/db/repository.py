@@ -344,22 +344,28 @@ class CatalogSearchRepository:
         """
         # Build color conditions based on mode
         if mode == "any":
-            # For "any" mode, use OR - card must have AT LEAST ONE of these colors
+            # Para "any": OR lógico — la carta debe tener AL MENOS UNO de estos colores.
+            # Cada condición usa un nombre de parámetro único (color_0, color_1…) para evitar
+            # colisiones cuando SQLAlchemy compila múltiples text() con el mismo nombre.
             color_conditions = []
-            for color in colors:
-                # Use text() with PostgreSQL's ? operator
-                # attributes->'colors' ? 'R' checks if 'R' exists in the array
+            for i, color in enumerate(colors):
+                param_name = f"color_{i}"
                 color_conditions.append(
-                    text("catalog_item.attributes->'colors' ? :color").bindparams(color=color.upper())
+                    text(f"catalog_item.attributes->'colors' ? :{param_name}").bindparams(
+                        **{param_name: color.upper()}
+                    )
                 )
             if color_conditions:
-                # Use OR for any mode
                 stmt = stmt.where(or_(*color_conditions))
         else:  # "exact" or "include"
-            # For "exact" and "include", use AND - card must have ALL these colors
-            for color in colors:
+            # Para "exact" e "include": AND lógico — la carta debe tener TODOS estos colores.
+            # También se usan nombres únicos para evitar colisiones con múltiples colores.
+            for i, color in enumerate(colors):
+                param_name = f"color_{i}"
                 stmt = stmt.where(
-                    text("catalog_item.attributes->'colors' ? :color").bindparams(color=color.upper())
+                    text(f"catalog_item.attributes->'colors' ? :{param_name}").bindparams(
+                        **{param_name: color.upper()}
+                    )
                 )
 
             # For exact mode, also ensure the colors array has exactly the same length

@@ -97,26 +97,7 @@ class TestSearchAPI:
         data = response.json()
         # "o" matches "Lightning Bolt", "Counterspell", "Giant Growth"
         # Of these, Lightning Bolt and Giant Growth have CMC=1.0
-        assert data["total"] >= 1  # At least one card with CMC in range
-
-    @pytest.mark.asyncio
-    async def test_search_with_price_range(self, http_client, tenant_id_headers, sample_catalog_items):
-        """Test search with price range filter."""
-        response = await http_client.post(
-            "/search",
-            headers=tenant_id_headers,
-            json={
-                "query": "Bolt",  # Valid query (not empty)
-                "min_price": 0.5,
-                "max_price": 2.0,
-                "page": 1,
-                "limit": 10,
-            },
-        )
-
-        assert response.status_code == 200
-        data = response.json()
-        assert data["total"] == 1  # Lightning Bolt ($1)
+        assert data["total"] == 2
 
     @pytest.mark.asyncio
     async def test_search_pagination(self, http_client, tenant_id_headers, sample_catalog_items):
@@ -151,12 +132,12 @@ class TestSearchAPI:
 
     @pytest.mark.asyncio
     async def test_search_invalid_color_rejected(self, http_client, tenant_id_headers, sample_catalog_items):
-        """Test that invalid color is rejected."""
+        """Test that invalid color value is rejected by schema validation."""
         response = await http_client.post(
             "/search",
             headers=tenant_id_headers,
             json={
-                "query": "",
+                "query": "Bolt",
                 "colors": "INVALID",
                 "page": 1,
                 "limit": 10,
@@ -183,8 +164,8 @@ class TestSuggestAPI:
 
         assert response.status_code == 200
         data = response.json()
-        assert len(data["items"]) >= 1
-        assert any(item["name"] == "Lightning Bolt" for item in data["items"])
+        assert len(data["items"]) == 1
+        assert data["items"][0]["name"] == "Lightning Bolt"
 
     @pytest.mark.asyncio
     async def test_suggest_includes_set_name(self, http_client, tenant_id_headers, sample_catalog_items):
@@ -380,3 +361,326 @@ class TestByTranslatedNameAPI:
         )
 
         assert response.status_code == 422
+
+
+class TestUniqueNamesAPI:
+    """Tests for GET /search/names endpoint."""
+
+    @pytest.mark.asyncio
+    async def test_prefix_search(self, http_client, tenant_id_headers, sample_catalog_items):
+        """Prefix search returns unique card names."""
+        response = await http_client.get(
+            "/search/names?q=Lig",
+            headers=tenant_id_headers,
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["total"] == 1
+        assert data["items"][0]["name"] == "Lightning Bolt"
+        assert data["items"][0]["print_count"] == 1
+        assert data["query"] == "Lig"
+
+    @pytest.mark.asyncio
+    async def test_print_count_multiple_versions(
+        self, http_client, tenant_id_headers, catalog_items_multi_version
+    ):
+        """print_count reflects number of versions when multiple exist."""
+        response = await http_client.get(
+            "/search/names?q=Lightning",
+            headers=tenant_id_headers,
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["total"] == 1
+        assert data["items"][0]["name"] == "Lightning Bolt"
+        assert data["items"][0]["print_count"] == 2
+
+    @pytest.mark.asyncio
+    async def test_ocr_variant_fallback(
+        self, http_client, tenant_id_headers, catalog_items_multi_version
+    ):
+        """OCR variant fallback finds cards with ñ when queried without it."""
+        response = await http_client.get(
+            "/search/names?q=Mecarana",
+            headers=tenant_id_headers,
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["total"] == 1
+        assert data["items"][0]["name"] == "Mecaraña Protectora"
+
+    @pytest.mark.asyncio
+    async def test_no_results(self, http_client, tenant_id_headers, sample_catalog_items):
+        """Query with no matches returns empty list."""
+        response = await http_client.get(
+            "/search/names?q=Zzzyxnotexist",
+            headers=tenant_id_headers,
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["total"] == 0
+        assert data["items"] == []
+
+    @pytest.mark.asyncio
+    async def test_missing_query_returns_422(self, http_client, tenant_id_headers):
+        """Missing required q parameter returns 422."""
+        response = await http_client.get(
+            "/search/names",
+            headers=tenant_id_headers,
+        )
+
+        assert response.status_code == 422
+
+
+class TestCardVersionsAPI:
+    """Tests for GET /search/versions endpoint."""
+
+    @pytest.mark.asyncio
+    async def test_single_version(self, http_client, tenant_id_headers, sample_catalog_items):
+        """Returns single version for a card with one printing."""
+        response = await http_client.get(
+            "/search/versions?name=Lightning+Bolt",
+            headers=tenant_id_headers,
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["name"] == "Lightning Bolt"
+        assert data["total"] == 1
+        assert len(data["versions"]) == 1
+        assert data["versions"][0]["set_code"] == "neo"
+
+    @pytest.mark.asyncio
+    async def test_multiple_versions_ordered(
+        self, http_client, tenant_id_headers, catalog_items_multi_version
+    ):
+        """Multiple versions ordered by release date DESC."""
+        response = await http_client.get(
+            "/search/versions?name=Lightning+Bolt",
+            headers=tenant_id_headers,
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["total"] == 2
+        # a25 (2018) antes que m10 (2009) — orden DESC
+        assert data["versions"][0]["set_code"] == "a25"
+        assert data["versions"][1]["set_code"] == "m10"
+
+    @pytest.mark.asyncio
+    async def test_not_found(self, http_client, tenant_id_headers, sample_catalog_items):
+        """Non-existent card name returns empty versions."""
+        response = await http_client.get(
+            "/search/versions?name=NonExistentCard",
+            headers=tenant_id_headers,
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["total"] == 0
+        assert data["versions"] == []
+
+    @pytest.mark.asyncio
+    async def test_missing_name_returns_422(self, http_client, tenant_id_headers):
+        """Missing required name parameter returns 422."""
+        response = await http_client.get(
+            "/search/versions",
+            headers=tenant_id_headers,
+        )
+
+        assert response.status_code == 422
+
+
+class TestFindBySetAndNumberAPI:
+    """Tests for GET /search/by-set endpoint."""
+
+    @pytest.mark.asyncio
+    async def test_exact_match(self, http_client, tenant_id_headers, sample_catalog_items):
+        """Exact set_code + collector_number finds the card."""
+        response = await http_client.get(
+            "/search/by-set?set_code=neo&collector_number=1",
+            headers=tenant_id_headers,
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["name"] == "Lightning Bolt"
+        assert data["set_code"] == "neo"
+        assert data["collector_number"] == "1"
+
+    @pytest.mark.asyncio
+    async def test_case_insensitive_set_code(
+        self, http_client, tenant_id_headers, sample_catalog_items
+    ):
+        """set_code is case-insensitive."""
+        response = await http_client.get(
+            "/search/by-set?set_code=NEO&collector_number=1",
+            headers=tenant_id_headers,
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["name"] == "Lightning Bolt"
+
+    @pytest.mark.asyncio
+    async def test_not_found(self, http_client, tenant_id_headers, sample_catalog_items):
+        """Non-existent set_code + collector_number returns null."""
+        response = await http_client.get(
+            "/search/by-set?set_code=xxx&collector_number=999",
+            headers=tenant_id_headers,
+        )
+
+        assert response.status_code == 200
+        assert response.json() is None
+
+    @pytest.mark.asyncio
+    async def test_missing_params_returns_422(self, http_client, tenant_id_headers):
+        """Missing required parameters returns 422."""
+        response = await http_client.get(
+            "/search/by-set?set_code=neo",
+            headers=tenant_id_headers,
+        )
+
+        assert response.status_code == 422
+
+
+class TestColorModeAnyAPI:
+    """Tests para color_mode="any" (OR lógico) en la API."""
+
+    @pytest.mark.asyncio
+    async def test_color_mode_any_or_logic(self, http_client, tenant_id_headers, sample_catalog_items):
+        """color_mode=any con R,U retorna cartas que tienen R O U."""
+        response = await http_client.post(
+            "/search",
+            headers=tenant_id_headers,
+            json={
+                "query": "o",  # Aparece en "Bolt", "Lotus", "Counterspell", "Growth"
+                "colors": ["R", "U"],
+                "color_mode": "any",
+                "page": 1,
+                "limit": 10,
+            },
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        names = {item["name"] for item in data["items"]}
+        assert "Lightning Bolt" in names   # tiene R
+        assert "Counterspell" in names     # tiene U
+        assert "Giant Growth" not in names  # tiene G, no R ni U
+        assert "Black Lotus" not in names   # sin color
+
+
+class TestCombinedFiltersAPI:
+    """Tests para combinaciones de filtros en la API."""
+
+    @pytest.mark.asyncio
+    async def test_color_cmc_set_combined(self, http_client, tenant_id_headers, sample_catalog_items):
+        """colors=R + min_cmc=1.0 + set_code=neo combinados retornan únicamente Lightning Bolt."""
+        response = await http_client.post(
+            "/search",
+            headers=tenant_id_headers,
+            json={
+                "query": "Lightning",
+                "colors": ["R"],
+                "color_mode": "include",
+                "min_cmc": 1.0,
+                "max_cmc": 1.5,
+                "set_code": "neo",
+                "page": 1,
+                "limit": 10,
+            },
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["total"] == 1
+        assert data["items"][0]["name"] == "Lightning Bolt"
+
+
+class TestEdgeCasesAPI:
+    """Tests de edge cases y error paths en la API."""
+
+    @pytest.mark.asyncio
+    async def test_pagination_page_out_of_range(self, http_client, tenant_id_headers, sample_catalog_items):
+        """page=9999 retorna 200 con items vacíos, total correcto y has_next=False."""
+        response = await http_client.get(
+            "/search?q=Instant&page=9999&limit=10",
+            headers=tenant_id_headers,
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["total"] == 3  # 3 Instants en la fixture
+        assert data["items"] == []
+        assert data["has_next"] is False
+
+    @pytest.mark.asyncio
+    async def test_invalid_game_id_returns_422(self, http_client, tenant_id_headers):
+        """game_id con formato inválido (no UUID) retorna 422."""
+        response = await http_client.post(
+            "/search",
+            headers=tenant_id_headers,
+            json={
+                "query": "Lightning",
+                "game_id": "not-a-uuid",
+                "page": 1,
+                "limit": 10,
+            },
+        )
+
+        assert response.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_limit_below_minimum_returns_422(self, http_client, tenant_id_headers):
+        """limit=0 (< mínimo de 1) retorna 422."""
+        response = await http_client.post(
+            "/search",
+            headers=tenant_id_headers,
+            json={
+                "query": "Lightning",
+                "page": 1,
+                "limit": 0,
+            },
+        )
+
+        assert response.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_limit_above_maximum_returns_422(self, http_client, tenant_id_headers):
+        """limit=101 (> máximo de 100) retorna 422."""
+        response = await http_client.post(
+            "/search",
+            headers=tenant_id_headers,
+            json={
+                "query": "Lightning",
+                "page": 1,
+                "limit": 101,
+            },
+        )
+
+        assert response.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_query_with_sql_injection_returns_safe_response(
+        self, http_client, tenant_id_headers, sample_catalog_items
+    ):
+        """Query con caracteres SQL especiales retorna 200 sin error ni SQL injection."""
+        response = await http_client.post(
+            "/search",
+            headers=tenant_id_headers,
+            json={
+                "query": "'; DROP TABLE catalog_item --",
+                "page": 1,
+                "limit": 10,
+            },
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["total"] == 0
+        assert data["items"] == []

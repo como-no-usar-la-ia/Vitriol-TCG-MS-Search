@@ -5,8 +5,6 @@ import os
 import uuid
 from collections.abc import AsyncGenerator, Generator
 from datetime import datetime, timezone
-from unittest.mock import Mock, patch
-
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient, ASGITransport
@@ -299,6 +297,8 @@ async def catalog_items_with_translations(db_session: AsyncSession, sample_game_
             printed_name_es="Rayo",
             printed_name_fr="Éclair foudroyant",
             printed_name_de="Blitzstrahl",
+            printed_name_it="Fulmine",
+            printed_name_pt="Raio",
             created_at=now,
             updated_at=now,
         ),
@@ -322,6 +322,90 @@ async def catalog_items_with_translations(db_session: AsyncSession, sample_game_
             is_digital=False,
             printed_name_es="Dragón de Shivan",
             printed_name_fr="Dragon de Shiv",
+            printed_name_it="Drago di Shivan",
+            printed_name_pt="Dragão de Shivan",
+            created_at=now,
+            updated_at=now,
+        ),
+    ]
+
+    for item in items:
+        db_session.add(item)
+
+    await db_session.flush()
+    return items
+
+
+@pytest_asyncio.fixture()
+async def catalog_items_multi_version(db_session: AsyncSession, sample_game_id: uuid.UUID):
+    """Insert multiple versions of the same card + una carta con ñ para tests de OCR variants."""
+    from datetime import date
+
+    now = utc_now()
+
+    items = [
+        # 2 versiones de Lightning Bolt en sets distintos
+        CatalogItem(
+            id=uuid.uuid4(),
+            game_id=sample_game_id,
+            set_code="m10",
+            set_name="Magic 2010",
+            collector_number="146",
+            canonical_name="Lightning Bolt",
+            rarity="common",
+            type_line="Instant",
+            oracle_text="Deal 3 damage to any target.",
+            mana_cost="{R}",
+            cmc=1.0,
+            attributes={"colors": ["R"]},
+            image_uri="https://example.com/lb-m10.jpg",
+            image_uri_small=None,
+            released_at=date(2009, 7, 17),
+            is_reprint=True,
+            is_digital=False,
+            created_at=now,
+            updated_at=now,
+        ),
+        CatalogItem(
+            id=uuid.uuid4(),
+            game_id=sample_game_id,
+            set_code="a25",
+            set_name="Masters 25",
+            collector_number="141",
+            canonical_name="Lightning Bolt",
+            rarity="uncommon",
+            type_line="Instant",
+            oracle_text="Deal 3 damage to any target.",
+            mana_cost="{R}",
+            cmc=1.0,
+            attributes={"colors": ["R"]},
+            image_uri="https://example.com/lb-a25.jpg",
+            image_uri_small=None,
+            released_at=date(2018, 3, 16),
+            is_reprint=True,
+            is_digital=False,
+            created_at=now,
+            updated_at=now,
+        ),
+        # Carta con ñ en canonical_name para testear OCR variant fallback
+        CatalogItem(
+            id=uuid.uuid4(),
+            game_id=sample_game_id,
+            set_code="tst",
+            set_name="Test Set",
+            collector_number="99",
+            canonical_name="Mecaraña Protectora",
+            rarity="rare",
+            type_line="Land",
+            oracle_text="Tap: add one mana.",
+            mana_cost=None,
+            cmc=0.0,
+            attributes={"colors": []},
+            image_uri="https://example.com/mecarana.jpg",
+            image_uri_small=None,
+            released_at=date(2020, 1, 1),
+            is_reprint=False,
+            is_digital=False,
             created_at=now,
             updated_at=now,
         ),
