@@ -11,11 +11,27 @@ from sqlalchemy.ext.asyncio import AsyncSession
 logger = logging.getLogger(__name__)
 
 
+async def validate_internal_token(
+    x_internal_token: Annotated[
+        str | None,
+        Header(alias="X-Internal-Token", description="Internal API token for BFF authentication"),
+    ] = None,
+) -> None:
+    """Validar que el request provenga del BFF (internal token)."""
+    from search_service.config import get_settings
+    settings = get_settings()
+    if not settings.internal_api_secret:
+        return  # Dev mode: sin validación
+    if x_internal_token != settings.internal_api_secret:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid internal token")
+
+
 async def get_tenant_id(
     x_tenant_id: Annotated[
         str | None,
         Header(alias="X-Tenant-ID", description="Tenant UUID for multi-tenancy"),
     ] = None,
+    _internal: None = Depends(validate_internal_token),
 ) -> UUID:
     """
     Get tenant_id from request header.
