@@ -473,6 +473,18 @@ class TestSearchUniqueNames:
         assert results[0]["name"] == "Mecaraña Protectora"
 
     @pytest.mark.asyncio
+    async def test_unaccent_prefix_search(self, db_session, catalog_items_multi_version):
+        """OCR pierde acento en vocal: 'Dragon Ardiente' debe encontrar 'Dragón Ardiente'."""
+        repo = CatalogSearchRepository()
+        results = await repo.search_unique_names(
+            session=db_session,
+            query="Dragon Ardiente",
+        )
+
+        assert len(results) == 1
+        assert results[0]["name"] == "Dragón Ardiente"
+
+    @pytest.mark.asyncio
     async def test_no_results(self, db_session, sample_catalog_items):
         """Query sin matches retorna lista vacía."""
         repo = CatalogSearchRepository()

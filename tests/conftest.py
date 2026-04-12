@@ -409,6 +409,28 @@ async def catalog_items_multi_version(db_session: AsyncSession, sample_game_id: 
             created_at=now,
             updated_at=now,
         ),
+        # Carta con acento en vocal (ó) para testear unaccent en search_unique_names
+        CatalogItem(
+            id=uuid.uuid4(),
+            game_id=sample_game_id,
+            set_code="tst",
+            set_name="Test Set",
+            collector_number="100",
+            canonical_name="Dragón Ardiente",
+            rarity="uncommon",
+            type_line="Creature",
+            oracle_text="Flying.",
+            mana_cost="{3}{R}",
+            cmc=4.0,
+            attributes={"colors": ["R"]},
+            image_uri="https://example.com/dragon-ardiente.jpg",
+            image_uri_small=None,
+            released_at=date(2020, 1, 1),
+            is_reprint=False,
+            is_digital=False,
+            created_at=now,
+            updated_at=now,
+        ),
     ]
 
     for item in items:
