@@ -72,6 +72,7 @@ async def search_catalog(
         min_cmc=request.min_cmc,
         max_cmc=request.max_cmc,
         card_type=request.card_type,
+        legal_in=request.legal_in,
     )
 
     repo = CatalogSearchRepository()
@@ -110,6 +111,7 @@ async def search_catalog_get(
     min_cmc: float | None = Query(None, ge=0, le=20, description="Minimum CMC"),
     max_cmc: float | None = Query(None, ge=0, le=20, description="Maximum CMC"),
     card_type: str | None = Query(None, description="Filter by card type"),
+    legal_in: str | None = Query(None, description="Filter by format legality (e.g. standard, modern)"),
 ):
     """
     Search catalog cards via GET request (for easier URL sharing).
@@ -138,6 +140,7 @@ async def search_catalog_get(
         min_cmc=min_cmc,
         max_cmc=max_cmc,
         card_type=card_type,
+        legal_in=[legal_in] if legal_in else None,
     )
 
     repo = CatalogSearchRepository()
