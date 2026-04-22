@@ -99,6 +99,7 @@ class SearchFilter:
     min_cmc: float | None = None
     max_cmc: float | None = None
     card_type: str | None = None  # "Creature", "Instant", etc.
+    legal_in: list[str] | None = None  # Formatos donde la carta es legal/restricted (["standard", "commander"])
 
 
 @dataclass
@@ -260,6 +261,18 @@ class CatalogSearchRepository:
         if filters.max_cmc is not None:
             conditions.append(CatalogItem.cmc <= filters.max_cmc)
 
+        # Filtro por legalidad: carta debe ser legal o restricted en el formato solicitado
+        if filters.legal_in:
+            legality_conds = []
+            for fmt in filters.legal_in:
+                legality_conds.append(
+                    or_(
+                        CatalogItem.attributes["legalities"][fmt].astext == "legal",
+                        CatalogItem.attributes["legalities"][fmt].astext == "restricted",
+                    )
+                )
+            conditions.append(or_(*legality_conds))
+
         if conditions:
             stmt = stmt.where(and_(*conditions))
 
@@ -294,6 +307,18 @@ class CatalogSearchRepository:
             count_conditions.append(CatalogItem.cmc >= filters.min_cmc)
         if filters.max_cmc is not None:
             count_conditions.append(CatalogItem.cmc <= filters.max_cmc)
+
+        # Filtro por legalidad (replicado del query principal)
+        if filters.legal_in:
+            legality_conds = []
+            for fmt in filters.legal_in:
+                legality_conds.append(
+                    or_(
+                        CatalogItem.attributes["legalities"][fmt].astext == "legal",
+                        CatalogItem.attributes["legalities"][fmt].astext == "restricted",
+                    )
+                )
+            count_conditions.append(or_(*legality_conds))
 
         if count_conditions:
             count_stmt = count_stmt.where(and_(*count_conditions))

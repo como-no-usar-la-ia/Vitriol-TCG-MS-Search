@@ -40,7 +40,8 @@ Búsqueda con filtros avanzados.
   "min_price": 0.5,
   "max_price": 10.0,
   "card_type": "Instant",
-  "is_foil": false
+  "is_foil": false,
+  "legal_in": ["standard", "commander"]
 }
 ```
 
@@ -62,6 +63,7 @@ Búsqueda con filtros avanzados.
 | `max_price` | float opcional | Precio máximo en USD |
 | `card_type` | string opcional | Filtrar por tipo de carta |
 | `is_foil` | boolean | Solo cartas con precio foil |
+| `legal_in` | string[] opcional | Filtrar por legalidad en formatos (e.g. `["standard"]`, `["commander"]`). Solo retorna cartas con status `legal` o `restricted` en los formatos indicados. |
 
 **Response:** `200 OK`
 

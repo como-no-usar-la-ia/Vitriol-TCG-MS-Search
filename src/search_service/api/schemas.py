@@ -36,6 +36,7 @@ class SearchRequest(BaseModel):
     min_cmc: float | None = Field(None, ge=0, le=20, description="Minimum converted mana cost")
     max_cmc: float | None = Field(None, ge=0, le=20, description="Maximum converted mana cost")
     card_type: str | None = Field(None, max_length=100, description="Filter by card type")
+    legal_in: list[str] | None = Field(None, description="Filter by format legality (e.g. ['standard', 'commander'])")
 
     @field_validator("colors", mode="before")
     @classmethod
