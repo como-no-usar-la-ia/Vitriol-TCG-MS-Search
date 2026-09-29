@@ -14,7 +14,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Copy shared packages source
 COPY ${PKGS}/mtcg-common/src/mtcg_common /app/mtcg_common/
-COPY ${PKGS}/events/src/mtcg_events /app/mtcg_events/
 
 # Copy service source
 COPY ${SVC}/src/search_service /app/search_service/
