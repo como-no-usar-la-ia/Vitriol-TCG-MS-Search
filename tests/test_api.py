@@ -1,7 +1,8 @@
 """Tests for Search Service HTTP API."""
 
-import pytest
 from uuid import uuid4
+
+import pytest
 
 
 class TestSearchAPI:

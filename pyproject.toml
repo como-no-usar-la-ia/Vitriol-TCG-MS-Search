@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "search-service"
 version = "0.1.0"
@@ -8,7 +12,7 @@ dependencies = [
     "mtcg-common",
     "fastapi>=0.104.0",
     "uvicorn[standard]>=0.24.0",
-    "sqlalchemy>=2.0",
+    "sqlalchemy[asyncio]>=2.0",
     "asyncpg>=0.29.0",
     "pydantic>=2.0",
     "pydantic-settings>=2.0",
@@ -36,7 +40,10 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "W", "B", "UP"]
-ignore = ["E501"]
+ignore = [
+    "E501",  # line too long
+    "B008",  # function call en defaults: canónico en FastAPI (Query(...)), patrón bff VIT-63
+]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

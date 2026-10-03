@@ -1,16 +1,14 @@
 """Repository for catalog search operations."""
 
 import logging
-import re
 from dataclasses import dataclass
 from itertools import product
 from uuid import UUID
 
-from sqlalchemy import and_, func, or_, select, cast, JSON, literal_column, text
+from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from search_service.db.models import CatalogItem
-
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +37,7 @@ def _generate_ocr_variants(name: str) -> list[str]:
     if n_positions:
         for combo in product(*[(['n', 'ñ'] if c == 'n' else ['N', 'Ñ']) for c in [name[i] for i in n_positions]]):
             name_list = list(name)
-            for pos, char in zip(n_positions, combo):
+            for pos, char in zip(n_positions, combo, strict=True):
                 name_list[pos] = char
             variant = ''.join(name_list)
             if variant != name:
@@ -78,7 +76,7 @@ def _generate_ocr_variants(name: str) -> list[str]:
             if count >= max_variants:
                 break
             name_list = list(name)
-            for pos, char in zip(positions, combo):
+            for pos, char in zip(positions, combo, strict=True):
                 name_list[pos] = char
             variant = ''.join(name_list)
             if variant != name and variant not in variants:

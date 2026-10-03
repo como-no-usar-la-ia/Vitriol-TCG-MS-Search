@@ -1,12 +1,12 @@
 """FastAPI dependencies for Search Service."""
 
 import logging
+from collections.abc import AsyncGenerator
+from typing import Annotated
 from uuid import UUID
-from typing import Annotated, AsyncGenerator
 
 from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
-
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +61,7 @@ async def get_tenant_id(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid X-Tenant-ID header. Must be a valid UUID.",
-        )
+        ) from None
 
 
 async def get_user_id(

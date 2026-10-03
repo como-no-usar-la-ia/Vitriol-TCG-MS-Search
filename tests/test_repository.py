@@ -1,9 +1,10 @@
 """Tests for CatalogSearchRepository."""
 
-import pytest
 from uuid import uuid4
 
-from search_service.db.repository import CatalogSearchRepository, SearchFilter, SearchSuggestion
+import pytest
+
+from search_service.db.repository import CatalogSearchRepository, SearchFilter
 
 
 class TestCatalogSearchRepository:

@@ -4,17 +4,17 @@ import asyncio
 import os
 import uuid
 from collections.abc import AsyncGenerator, Generator
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 import pytest
 import pytest_asyncio
-from httpx import AsyncClient, ASGITransport
-from sqlalchemy.pool import NullPool
+from httpx import ASGITransport, AsyncClient
+from mtcg_common.db.catalog import CatalogItem, CatalogItemExternalId, Game, GameFormat
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from search_service.config import Settings
-from search_service.db.models import Base, CatalogItem
-
 
 # Test database URL
 TEST_DATABASE_URL = os.environ.get(
@@ -26,7 +26,7 @@ TEST_NATS_URL = os.environ.get("TEST_NATS_URL", "__REDACTADO_NATS_USER_PASS__//l
 
 def utc_now() -> datetime:
     """Get current UTC time as naive datetime for PostgreSQL."""
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 @pytest.fixture(scope="session")
@@ -63,8 +63,22 @@ async def test_engine(test_settings: Settings):
         poolclass=NullPool,
     )
 
-    # Schema is managed by Alembic migrations, not by tests
-    # The test database (mtcg_test) should be synchronized via: make alembic-upgrade-test
+    # CI crea mtcg_test vacía (el template no corre Alembic): el suite es
+    # auto-suficiente. Se crean SOLO las tablas de catálogo que mapean los
+    # modelos read-only: el metadata compartido arrastra outbox/auth (requieren
+    # uuid-ossp) y embeddings (requieren pgvector) que este servicio no usa.
+    # Ambos statements son no-op si el schema ya existe (checkfirst).
+    catalog_tables = [
+        Game.__table__,
+        GameFormat.__table__,
+        CatalogItem.__table__,
+        CatalogItemExternalId.__table__,
+    ]
+    async with engine.begin() as conn:
+        await conn.execute(text("CREATE EXTENSION IF NOT EXISTS unaccent"))
+        await conn.run_sync(
+            lambda sync_conn: CatalogItem.metadata.create_all(sync_conn, tables=catalog_tables)
+        )
 
     yield engine
 
@@ -85,6 +99,9 @@ async def db_session(test_engine) -> AsyncGenerator[AsyncSession, None]:
         # Clean up all data after each test
         await session.rollback()
         await session.execute(text("DELETE FROM catalog_item"))
+        # VIT-52: los games test-* creados por sample_game_id quedaban
+        # acumulándose corrida tras corrida; game_format no los toca.
+        await session.execute(text("DELETE FROM game WHERE code LIKE 'test-%'"))
         await session.commit()
 
 
@@ -236,8 +253,8 @@ async def sample_catalog_items(db_session: AsyncSession, sample_game_id: uuid.UU
 @pytest_asyncio.fixture()
 async def http_client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
     """Create HTTP client for testing."""
-    from search_service.main import app
     from search_service.api.dependencies import get_db_session
+    from search_service.main import app
 
     # Override the DB session dependency for tests
     async def override_get_db_session():
