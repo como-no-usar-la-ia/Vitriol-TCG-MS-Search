@@ -3,10 +3,10 @@
 Updated to match the actual database schema as of 2026-02-05.
 """
 
-from pydantic import BaseModel, Field, field_validator
 from typing import Any
 from uuid import UUID
 
+from pydantic import BaseModel, Field, field_validator
 
 # === Request Schemas ===
 

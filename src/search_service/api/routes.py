@@ -4,28 +4,27 @@ Updated to match the actual database schema as of 2026-02-05.
 """
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, status, Query
+from fastapi import APIRouter, HTTPException, Query, status
 
-from search_service.api.dependencies import TenantIdDep, UserIdDep, CorrelationIdDep, DbSessionDep
+from search_service.api.dependencies import CorrelationIdDep, DbSessionDep, TenantIdDep, UserIdDep
 from search_service.api.schemas import (
-    SearchRequest,
-    SearchResponse,
-    SuggestRequest,
-    SuggestResponse,
-    SetsResponse,
-    RaritiesResponse,
     CardTypesResponse,
+    CardVersionsResponse,
     CatalogItemResponse,
     HealthResponse,
-    UniqueNamesResponse,
-    CardVersionsResponse,
+    RaritiesResponse,
+    SearchRequest,
+    SearchResponse,
+    SetsResponse,
+    SuggestRequest,
+    SuggestResponse,
     TranslatedNameResponse,
+    UniqueNamesResponse,
 )
 from search_service.db.repository import CatalogSearchRepository, SearchFilter
-
 
 logger = logging.getLogger(__name__)
 
@@ -503,5 +502,5 @@ async def health_check() -> HealthResponse:
         status="healthy",
         service="search-service",
         version="0.1.0",
-        timestamp=datetime.now(timezone.utc).isoformat(),
+        timestamp=datetime.now(UTC).isoformat(),
     )

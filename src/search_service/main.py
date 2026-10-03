@@ -1,17 +1,18 @@
 """CLI entry point and FastAPI app for Search Service."""
 
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+
 import click
 import uvicorn
-from contextlib import asynccontextmanager
-from datetime import datetime, timezone
-
-from search_service.config import get_settings
 from mtcg_common.logging import configure_logging, get_logger
 from mtcg_common.metrics import (
     PrometheusASGIMiddleware,
     init_metrics,
     metrics_endpoint,
 )
+
+from search_service.config import get_settings
 
 settings = get_settings()
 
@@ -61,6 +62,7 @@ def serve(host: str, port: int, reload: bool):
 def search(query: str, limit: int, set_id: str | None, rarity: str | None, colors: str | None):
     """Search catalog cards from CLI."""
     import asyncio
+
     from search_service.database import get_session
     from search_service.db.repository import CatalogSearchRepository, SearchFilter
 
@@ -105,7 +107,7 @@ def health():
         click.echo(response.json())
     except Exception as e:
         click.echo(f"Health check failed: {e}", err=True)
-        raise click.Abort()
+        raise click.Abort() from e
 
 
 # FastAPI app
@@ -136,7 +138,8 @@ async def lifespan(app):
 def create_app():
     """Create FastAPI application."""
     from fastapi import FastAPI
-    from search_service.api.routes import router, health_router
+
+    from search_service.api.routes import health_router, router
 
     app = FastAPI(
         title="Search Service",
@@ -165,7 +168,7 @@ def create_app():
             "service": "search-service",
             "version": "0.1.0",
             "status": "running",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
         }
 
     return app

@@ -11,7 +11,7 @@ class TestGenerateOcrVariants:
         variants = _generate_ocr_variants("Mecarana")
         assert "Mecaraña" in variants
 
-    def test_N_to_ENie_mayuscula(self):
+    def test_n_to_enie_mayuscula(self):
         """Mayúscula N→Ñ también genera variante."""
         variants = _generate_ocr_variants("MANANA")
         assert "MAÑANA" in variants
