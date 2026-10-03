@@ -4,7 +4,7 @@ variables:
   SERVICE_PORT_DEV: "18004"
   SERVICE_HEALTH_PATH: /health
   PYTHON_VERSION: "3.11"
-  PACKAGES: "mtcg-common events"
+  PACKAGES: "mtcg-common"
 
 include:
   - project: '$CI_PROJECT_NAMESPACE/ci-templates'
